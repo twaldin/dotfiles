@@ -36,17 +36,14 @@ def save_replay():
             except FileExistsError:
                 clip = clip.with_name(f"{staged.stem}-{suffix}{staged.suffix}")
         staged.unlink()
-        try:
-            subprocess.run(["wl-copy", "--type", "text/uri-list"], check=True,
-                           input=(clip.as_uri() + "\r\n").encode(), timeout=5)
-        except subprocess.SubprocessError:
-            notify("Clip saved, not copied", str(clip))
-            raise
+        subprocess.run(["wl-copy", "--type", "text/uri-list"], check=True,
+                       input=(clip.as_uri() + "\r\n").encode(), timeout=5)
         notify("Clip copied", clip.name)
 
 
 try:
     save_replay()
 except (OSError, subprocess.SubprocessError) as error:
+    notify("Clip not copied", "Check the replay service or try again.")
     print(f"save-replay: {error}", file=sys.stderr)
     sys.exit(1)
