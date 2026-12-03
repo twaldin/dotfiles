@@ -83,7 +83,7 @@ terminal theme is Ghostty's `Hardcore` — nvim follows it automatically.
 
 ## CachyOS desktop
 
-Install `niri`, `xwayland-satellite`, `waybar`, `fuzzel`, `keyd`, `swaybg`, `ghostty`, `zsh`, `neovim`, `wireplumber`, `playerctl`, `jq`, `ttf-jetbrains-mono-nerd`, `wl-clipboard`, `fzf`, `fd`, and `ripgrep`. Install `oh-my-posh-bin` from the AUR for the shared prompt. The app hotkeys use `chromium`, `discord`, `steam`, `keepassxc`, and `slack-desktop` (AUR).
+Install `niri`, `xwayland-satellite`, `waybar`, `fuzzel`, `keyd`, `swaybg`, `ghostty`, `zsh`, `neovim`, `wireplumber`, `playerctl`, `jq`, `ttf-jetbrains-mono-nerd`, `wl-clipboard`, `grim`, `slurp`, `fzf`, `fd`, and `ripgrep`. Install `oh-my-posh-bin` from the AUR for the shared prompt. The app hotkeys use `chromium`, `discord`, `steam`, `keepassxc`, and `slack-desktop` (AUR).
 
 Back up your existing configs before copying these files from the repo root. If Fedora shares your home, do not replace a destination that Fedora uses. On this PC, the new desktop configs use paths the Fedora GNOME session did not use.
 
@@ -102,6 +102,7 @@ Back up your existing configs before copying these files from the repo root. If 
 	cp -a nvim/. "$config/nvim-cachyos/"
 	install -Dm755 linux/niri/send-floating "$config/niri/send-floating"
 	install -Dm755 linux/niri/focus-or-launch "$config/niri/focus-or-launch"
+	install -Dm755 linux/niri/screenshot-region "$config/niri/screenshot-region"
 	install -Dm644 linux/niri/config.kdl "$config/niri/config.kdl"
 )
 ```

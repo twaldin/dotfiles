@@ -1,5 +1,10 @@
 input {
     keyboard { numlock; }
+    // assistant 2026-12-02: no pointer acceleration, as Tim asked; the backup is config.kdl.before-flat-1202
+    mouse {
+        accel-profile "flat"
+        accel-speed 0.0
+    }
 }
 
 output "Acer Technologies XF243Y M3 34391B6223W01" {
@@ -46,6 +51,9 @@ binds {
     Super+Ctrl+Alt+F { fullscreen-window; }
     Super+Ctrl+Alt+Shift+Slash { show-hotkey-overlay; }
     Print { screenshot; }
+    // Mac-style screenshots to the clipboard: 3 = this screen, 4 = drag a region (Esc cancels).
+    Ctrl+Shift+3 { screenshot-screen write-to-disk=false show-pointer=false; }
+    Ctrl+Shift+4 { spawn-sh "exec \"$HOME/.config/niri/screenshot-region\""; }
 
     XF86AudioRaiseVolume allow-when-locked=true { spawn "wpctl" "set-volume" "@DEFAULT_AUDIO_SINK@" "0.1+" "-l" "1.0"; }
     XF86AudioLowerVolume allow-when-locked=true { spawn "wpctl" "set-volume" "@DEFAULT_AUDIO_SINK@" "0.1-"; }
