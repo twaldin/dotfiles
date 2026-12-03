@@ -1,0 +1,4 @@
+#!/bin/sh
+# Mac-style region screenshot: drag a box, release, and the PNG is on the clipboard. Esc cancels.
+g=$(slurp) || exit 0
+grim -g "$g" - | wl-copy --type image/png
