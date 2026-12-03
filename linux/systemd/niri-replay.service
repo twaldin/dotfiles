@@ -1,0 +1,18 @@
+[Unit]
+Description=Niri instant replay (last minute)
+PartOf=niri.service
+After=niri.service pipewire-pulse.service
+Wants=pipewire-pulse.service
+
+[Service]
+RuntimeDirectory=niri-replay
+UMask=0077
+ExecStart=/usr/bin/gpu-screen-recorder -w screen -f 60 -fm cfr -r 60 -replay-storage ram \
+    -k h264 -c mp4 -bm cbr -q 25000 -ac aac -exclude-metadata yes \
+    -a "default_output|default_input" -a default_output -a default_input \
+    -v no -ipc %t/niri-replay/recorder.sock -o %h/Videos/Clips/.recording
+Restart=always
+RestartSec=5s
+
+[Install]
+WantedBy=niri.service
