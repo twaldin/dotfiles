@@ -145,3 +145,22 @@ Niri scrolls columns instead of splitting a binary tree. Hyper with H, J, K, L, 
 Hyper+Shift+Slash shows the shortcut overlay. Hyper+Tab and Hyper+Shift+Tab cycle forward and backward through recent windows. The app shortcuts are Hyper+B for Chromium, D for Discord, G for Steam, P for KeePassXC, S for Slack, and T for Ghostty. Each shortcut focuses an open window or launches the app if none is open. Press the same shortcut again to cycle through that app's windows.
 
 To roll back, restore the saved configs and remove files this setup created without a prior version. If setup enabled keyd, run `sudo systemctl disable --now keyd.service`. Otherwise, run `sudo keyd reload` after restoring its config.
+
+### Instant replay (Super+C)
+
+Press Super+C in Niri to save the last minute of the first monitor to `~/Videos/Clips/` and copy the MP4 as a file on the Wayland clipboard. The H.264 recording uses NVIDIA NVENC at native resolution, 60 fps, and 25 Mb/s. Its AAC tracks are **1: desktop + mic** (default), **2: desktop only**, and **3: mic only**. Use tracks 2 and 3 instead of track 1 when editing the mix.
+
+On the keyd keyboards described above, left Win sends Alt, not Super. Use an unmapped Super key for this binding.
+
+The recorder keeps the last minute in RAM and only writes a clip on request. Budget roughly 190 MB for encoded data per minute, plus recorder overhead. The same full-quality file goes to the clipboard; a chat app may reject it if its upload limit is smaller than the file.
+
+Install `gpu-screen-recorder` from the distro repository (the package sets up its KMS helper, so no screen-picker prompt is needed), `python`, and `wl-clipboard`. `libnotify` is optional. Back up the live Niri config. If it has local changes, add only the `Super+C` bind from `linux/niri/config.kdl`; otherwise copy the validated config as above.
+
+```sh
+install -Dm755 linux/niri/save-replay ~/.config/niri/save-replay
+install -Dm644 linux/systemd/niri-replay.service ~/.config/systemd/user/niri-replay.service
+systemctl --user daemon-reload
+systemctl --user enable --now niri-replay.service
+```
+
+The service follows Niri logins. Give it a minute to fill before saving a full-length clip. Check `journalctl --user -u niri-replay.service` if saving fails. To turn off capture, run `systemctl --user disable --now niri-replay.service`; saved clips stay in place.

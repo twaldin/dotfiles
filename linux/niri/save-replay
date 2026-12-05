@@ -1,0 +1,49 @@
+#!/usr/bin/env python3
+import fcntl
+import os
+import shutil
+import subprocess
+import sys
+from itertools import count
+from pathlib import Path
+
+
+def notify(message, detail=""):
+    if shutil.which("notify-send"):
+        subprocess.run(["notify-send", message, detail], check=False)
+
+
+def save_replay():
+    runtime = Path(os.environ["XDG_RUNTIME_DIR"])
+    with (runtime / "niri-replay-save.lock").open("w") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            return
+
+        # Like SIGUSR1, but the recorder returns the path after closing the MP4.
+        result = subprocess.run(
+            ["gsr-cli", "-ipc", runtime / "niri-replay/recorder.sock", "save-replay"],
+            check=True, stdout=subprocess.PIPE, text=True, timeout=15,
+        )
+        staged = Path(result.stdout.removesuffix("\n"))
+        clip = staged.parent.parent / staged.name
+        # The recorder reuses names within one second. Publish without replacing a clip.
+        for suffix in count(2):
+            try:
+                os.link(staged, clip)
+                break
+            except FileExistsError:
+                clip = clip.with_name(f"{staged.stem}-{suffix}{staged.suffix}")
+        staged.unlink()
+        subprocess.run(["wl-copy", "--type", "text/uri-list"], check=True,
+                       input=(clip.as_uri() + "\r\n").encode(), timeout=5)
+        notify("Clip copied", clip.name)
+
+
+try:
+    save_replay()
+except (OSError, subprocess.SubprocessError) as error:
+    notify("Clip not copied", "Check the replay service or try again.")
+    print(f"save-replay: {error}", file=sys.stderr)
+    sys.exit(1)
