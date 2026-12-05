@@ -617,6 +617,7 @@ class TileResume(Sandbox):
         res = self.host()
         self.assertEqual(self.now - started, 90)
         self.assertIn('integration did not report message readiness', res['errors'][0])
+        self.assertFalse(self.row(res)['protocol_model_failure'])
         self.assertEqual(len(self.restarts()), 1)
         self.assertFalse(any(c[1] == 'agent.prompt' for c in self.calls))
 

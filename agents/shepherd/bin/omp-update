@@ -445,7 +445,7 @@ def verify_restart(row, a, mode):
             ready = (new and agent.get("pid") == new and type(proto) is int and proto >= 1
                      and lifecycle.get("state") and lifecycle.get("via") != "notifications"
                      and not lifecycle.get("restored"))
-            last = now, session, proto, ready
+            last = now, session, agent.get("pid"), proto, ready
             valid_session = session == row["session"] if mode == "resume" else (
                 session and session != row["session"] and os.path.isfile(session))
             if (time.monotonic() <= deadline and new != a["pid"] and valid_session
@@ -457,13 +457,16 @@ def verify_restart(row, a, mode):
         time.sleep(min(2, max(0, deadline - time.monotonic())))
     if last is None:
         raise RuntimeError(f"{mode} verification unavailable after {VERIFY_S} s: {probe_error}; original session: {row['session']}")
-    now, session, proto, ready = last
+    now, session, reported_pid, proto, ready = last
     new = now.get("pid")
     replaced = new and new != a["pid"]
     reason = "integration did not report message readiness" if replaced and not ready else "restart not verified"
-    problem = f"{mode}: {reason} within {VERIFY_S} s: pid {new!r}, session {session!r}, protocol {proto!r}, model {now.get('model')!r}"
+    problem = (f"{mode}: {reason} within {VERIFY_S} s: pid {new!r}, reported pid {reported_pid!r}, "
+               f"session {session!r}, protocol {proto!r}, model {now.get('model')!r}")
     row["verification_failure"] = problem
-    row["protocol_model_failure"] = bool(replaced and (not ready or now.get("model") != a["model"]))
+    listed_proto = now.get("protocol")
+    row["protocol_model_failure"] = bool(replaced and (
+        not isinstance(listed_proto, (int, float)) or listed_proto < 1 or now.get("model") != a["model"]))
     raise RuntimeError(f"{problem}; original session: {row['session']}")
 
 
