@@ -41,6 +41,7 @@ spawn-at-startup "sh" "-c" "exec swaybg -m center -i \"$HOME/Pictures/wallpapers
 
 binds {
     Super+Space { spawn "fuzzel"; }
+    Super+C repeat=false { spawn-sh "exec \"$HOME/.config/niri/save-replay\""; }
     Super+Ctrl+Alt+B { spawn-sh "exec \"$HOME/.config/niri/focus-or-launch\" '^chromium$' chromium"; }
     Super+Ctrl+Alt+D { spawn-sh "exec \"$HOME/.config/niri/focus-or-launch\" '^discord$' discord"; }
     Super+Ctrl+Alt+G { spawn-sh "exec \"$HOME/.config/niri/focus-or-launch\" '^steam$' steam"; }
