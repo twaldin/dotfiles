@@ -47,7 +47,7 @@ class Sandbox(unittest.TestCase):
         self.real_stage, self.real_swap, self.real_run_host = self.mod.stage_binary, self.mod.swap_binary, self.mod.run_host
         self.real_sh, self.real_exe, self.real_open = self.mod.sh, self.mod.exe_path, self.mod.open_sessions
         self.now = time.time()
-        self.mod.time = mock.Mock(time=lambda: self.now, sleep=self.advance)
+        self.mod.time = mock.Mock(time=lambda: self.now, monotonic=lambda: self.now, sleep=self.advance)
         Path(self.mod.OMP).parent.mkdir(parents=True)
         Path(self.mod.OMP).write_bytes(b'old binary')
         self.installed = '1.2.3'
@@ -120,9 +120,12 @@ class Sandbox(unittest.TestCase):
                 self.list_count += 1
                 if self.list_count in self.on_list:
                     self.on_list[self.list_count]()
-                out = {'agents': copy.deepcopy(self.tiles)}
+                out = {'agents': [dict(a, lifecycle=a['lifecycle'] or {'state': 'unknown'}) for a in self.tiles]}
             elif method == 'object.get':
-                out = {'object': {'props': {'agent': {'sessionPath': self.sessions.get(cmd[3])}}}}
+                a = next(a for a in self.tiles if a['tile'] == cmd[3])
+                agent = {'sessionPath': self.sessions.get(cmd[3]), 'protocol': a.get('protocol'),
+                         'pid': a.get('reported_pid', a.get('pid'))}
+                out = {'object': {'props': {'agent': agent, 'lifecycle': a['lifecycle']}}}
             elif method == 'agent.restart':
                 if self.pending:
                     self.pending = False
@@ -130,9 +133,9 @@ class Sandbox(unittest.TestCase):
                 a = next(a for a in self.tiles if a['tile'] == cmd[3])
                 if self.new_pid:
                     a['pid'] += 100000
+                a['lifecycle'] = {**a['lifecycle'], 'state': 'idle', 'seen': True, 'restored': False}
                 a.update(self.after_restart)
                 self.procs[a['pid']] = {'ppid': 1, 'age_s': 1, 'rss_mb': 400, 'cmd': self.mod.OMP}
-                a['lifecycle'] = {**a['lifecycle'], 'state': 'idle', 'seen': True, 'restored': False}
                 if cmd[-1] == 'fresh':
                     path = self.root / f"fresh-{a['pid']}.jsonl"
                     path.write_text('{"type":"session"}\n')
@@ -142,6 +145,9 @@ class Sandbox(unittest.TestCase):
                 out = {'agent': copy.deepcopy(a)}
             elif method == 'agent.prompt':
                 a = next(a for a in self.tiles if a['tile'] == cmd[3])
+                if not a.get('protocol') or not a['lifecycle'] or a['lifecycle'].get('via') == 'notifications':
+                    a['draft'] = True
+                    return subprocess.CompletedProcess(cmd, 0, '{"delivery":"typed"}', '')
                 stop = self.turns.pop(0) if len(self.turns) > 1 else self.turns[0]
                 a['lifecycle']['state'] = 'working' if stop in (None, 'toolUse') else 'done'
                 if stop in ('error', 'aborted', 'length'):
@@ -569,7 +575,7 @@ class TileResume(Sandbox):
                     self.after_restart = {field: value}
                 started = self.now
                 res = self.host()
-                self.assertEqual(self.now - started, 60)
+                self.assertEqual(self.now - started, 90)
                 self.assertIn(session, res['errors'][0])
                 self.assertIn('verification_failure', self.row(res))
                 self.assertEqual(self.row(res)['protocol_model_failure'], field in ('protocol', 'model'))
@@ -584,6 +590,35 @@ class TileResume(Sandbox):
         res = self.host()
         self.assertEqual(self.row(res)['action'], 'restarted')
         self.assertLess(self.now - started, 60)
+
+    def test_late_restarted_integration_receives_a_message_without_typing(self):
+        a = self.place()
+        self.after_restart = {'reported_pid': None, 'lifecycle': None}
+        started = self.now
+
+        def report_after_startup(seconds):
+            self.advance(seconds)
+            if self.now >= started + 74 and a['lifecycle'] is None:
+                a.update(reported_pid=a['pid'], lifecycle={'state': 'idle'})
+
+        self.mod.time.sleep = report_after_startup
+        res = self.host()
+        self.assertEqual(res['errors'], [])
+        rearm = next(s for s in res['actions'] if s.get('step') == 're-arm')
+        self.assertEqual(rearm['delivery'], 'message')
+        self.assertEqual(self.row(res)['first_turn']['stopReason'], 'stop')
+        self.assertFalse(a['draft'])
+
+    def test_no_restarted_integration_halts_without_prompting(self):
+        self.place()
+        self.place(tile='obj_second', name='second')
+        self.after_restart = {'reported_pid': None, 'lifecycle': None}
+        started = self.now
+        res = self.host()
+        self.assertEqual(self.now - started, 90)
+        self.assertIn('integration did not report message readiness', res['errors'][0])
+        self.assertEqual(len(self.restarts()), 1)
+        self.assertFalse(any(c[1] == 'agent.prompt' for c in self.calls))
 
     def test_transient_verification_probe_error_is_retried_without_blocking(self):
         self.place()
@@ -603,13 +638,13 @@ class TileResume(Sandbox):
         self.assertEqual(self.row(res)['action'], 'restarted')
         self.assertEqual(res['errors'], [])
 
-    def test_verification_probes_share_one_sixty_second_deadline(self):
+    def test_verification_probes_share_one_ninety_second_deadline(self):
         self.place()
         verifying = False
         def slow_command(cmd, timeout=120, **kw):
             nonlocal verifying
             if verifying and cmd[0] == self.cli:
-                duration = 45 if cmd[1] == 'agent.list' else 30
+                duration = 70 if cmd[1] == 'agent.list' else 30
                 self.advance(min(duration, timeout))
                 if duration > timeout:
                     raise subprocess.TimeoutExpired(cmd, timeout)
@@ -620,7 +655,7 @@ class TileResume(Sandbox):
         self.mod.sh.side_effect = slow_command
         started = self.now
         res = self.host()
-        self.assertEqual(self.now - started, 60)
+        self.assertEqual(self.now - started, 90)
         self.assertIn('verification unavailable', res['errors'][0])
         self.assertIn('verification_failure', self.row(res))
         self.assertIn('first_turn_failure', self.row(res))
