@@ -39,7 +39,7 @@ ENV = dict(os.environ, PATH=os.pathsep.join([
 MAC = platform.system() == "Darwin"
 ORDER = ("deckbox", "work", "home")
 MAX_RSS_MB = 1536
-VERIFY_S = 60
+VERIFY_S = 90
 SUBAGENT_FRESH_S = 180
 SAFE_POINT_S = 300
 TURN_VERIFY_S = 600
@@ -324,9 +324,13 @@ def tile_get(cli, tile, timeout=60):
     return next((t for t in tile_agents(cli, timeout=timeout) if t["tile"] == tile), None)
 
 
-def tile_session(cli, tile, timeout=60):
+def tile_props(cli, tile, timeout=60):
     o = easl(cli, "object.get", "--id", tile, timeout=timeout)
-    return (((o.get("object") or {}).get("props") or {}).get("agent") or {}).get("sessionPath")
+    return (o.get("object") or {}).get("props") or {}
+
+
+def tile_session(cli, tile, timeout=60):
+    return (tile_props(cli, tile, timeout).get("agent") or {}).get("sessionPath")
 
 
 def easl_finds_omp(cli, procs):
@@ -401,7 +405,7 @@ def restart_tile(row, a, actions, installed):
                       "--from", "omp-update", "--when", "next-turn")
         if prompt.get("delivery") != "message":
             raise RuntimeError("re-arm prompt was not delivered through the integration")
-        actions.append(dict(step, ts=stamp(), step="re-arm", message=prompt.get("message")))
+        actions.append(dict(step, ts=stamp(), step="re-arm", delivery=prompt["delivery"], message=prompt.get("message")))
         result = verify_turn(a, now["pid"], session, baseline, lifecycle, installed)
         actions.append(dict(step, ts=stamp(), step="first-turn", **result))
         row.update(first_turn=result, restart_mode=mode)
@@ -426,32 +430,40 @@ def restart_tile(row, a, actions, installed):
 
 
 def verify_restart(row, a, mode):
-    deadline, last, probe_error = time.time() + VERIFY_S, None, None
-    while time.time() < deadline:
+    deadline, last, probe_error = time.monotonic() + VERIFY_S, None, None
+    while time.monotonic() < deadline:
         try:
-            now = tile_get(a["cli"], a["tile"], timeout=deadline - time.time()) or {}
-            if time.time() >= deadline:
+            now = tile_get(a["cli"], a["tile"], timeout=deadline - time.monotonic()) or {}
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
                 break
-            session = tile_session(a["cli"], a["tile"], timeout=deadline - time.time())
-            last = now, session
-            new, proto = now.get("pid"), now.get("protocol")
+            props = tile_props(a["cli"], a["tile"], timeout=remaining)
+            agent, lifecycle = props.get("agent") or {}, props.get("lifecycle") or {}
+            session, proto = agent.get("sessionPath"), agent.get("protocol")
+            new = now.get("pid")
+            # agent.list can pair the new foreground PID with protocol kept from the old process.
+            ready = (new and agent.get("pid") == new and type(proto) is int and proto >= 1
+                     and lifecycle.get("state") and lifecycle.get("via") != "notifications"
+                     and not lifecycle.get("restored"))
+            last = now, session, proto, ready
             valid_session = session == row["session"] if mode == "resume" else (
                 session and session != row["session"] and os.path.isfile(session))
-            if (time.time() <= deadline and new and new != a["pid"] and valid_session
-                    and isinstance(proto, (int, float)) and proto >= 1 and now.get("model") == a["model"]):
+            if (time.monotonic() <= deadline and new != a["pid"] and valid_session
+                    and ready and now.get("model") == a["model"]):
                 row.update(new_pid=new, session_unchanged=session == row["session"], mem_after_mb=mem_mb(new))
-                return now, session
+                return dict(now, lifecycle=lifecycle), session
         except (RuntimeError, OSError, ValueError, subprocess.TimeoutExpired) as e:
             probe_error = str(e)
-        time.sleep(min(2, max(0, deadline - time.time())))
+        time.sleep(min(2, max(0, deadline - time.monotonic())))
     if last is None:
-        raise RuntimeError(f"resume verification unavailable after {VERIFY_S} s: {probe_error}; original session: {row['session']}")
-    now, session = last
-    problem = f"resume not verified within {VERIFY_S} s: pid {now.get('pid')!r}, session {session!r}, protocol {now.get('protocol')!r}, model {now.get('model')!r}"
+        raise RuntimeError(f"{mode} verification unavailable after {VERIFY_S} s: {probe_error}; original session: {row['session']}")
+    now, session, proto, ready = last
+    new = now.get("pid")
+    replaced = new and new != a["pid"]
+    reason = "integration did not report message readiness" if replaced and not ready else "restart not verified"
+    problem = f"{mode}: {reason} within {VERIFY_S} s: pid {new!r}, session {session!r}, protocol {proto!r}, model {now.get('model')!r}"
     row["verification_failure"] = problem
-    proto = now.get("protocol")
-    row["protocol_model_failure"] = bool(now.get("pid") and now["pid"] != row["pid"]
-        and (not isinstance(proto, (int, float)) or proto < 1 or now.get("model") != a["model"]))
+    row["protocol_model_failure"] = bool(replaced and (not ready or now.get("model") != a["model"]))
     raise RuntimeError(f"{problem}; original session: {row['session']}")
 
 
