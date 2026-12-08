@@ -54,14 +54,14 @@ window#waybar {
 }
 
 #window, #custom-mpris, #cpu, #memory, #disk, #custom-gpu, #pulseaudio, #network,
-#custom-notifications, #tray, #clock {
-  padding: 0 8px;
+#bluetooth, #custom-notifications, #tray, #clock {
+  padding: 0 7px;
 }
 
 #window, #pulseaudio:not(.source), #network, #clock {
   border-left: 1px solid @rule;
   margin: 6px 0;
-  padding-left: 11px;
+  padding-left: 10px;
 }
 
 #window {
@@ -78,8 +78,10 @@ window#waybar.empty #window {
   padding-right: 12px;
 }
 
-#pulseaudio:hover, #custom-mpris:hover {
+#cpu:hover, #memory:hover, #disk:hover, #custom-gpu:hover, #pulseaudio:hover,
+#network:hover, #bluetooth:hover, #custom-notifications:hover, #custom-mpris:hover {
   background: @chip;
+  border-radius: 2px;
 }
 
 tooltip, menu {

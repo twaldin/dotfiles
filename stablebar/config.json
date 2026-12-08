@@ -33,7 +33,8 @@
       "height": 18,
       "cornerRadius": 0
     },
-    "motion": "none"
+    "motion": "none",
+    "morphPopups": true
   },
   "screens": {
     "monitor": {
@@ -162,11 +163,22 @@
   "providers": {
     "system": {
       "type": "system",
-      "interval": 2
+      "interval": 2,
+      "processes": 6,
+      "sortBy": "cpu",
+      "cpuWarning": 0.9,
+      "memoryWarning": 0.9
+    },
+    "disk": {
+      "type": "disk",
+      "interval": 60,
+      "diskWarning": 0.85,
+      "diskCritical": 0.92
     },
     "network": {
       "type": "network",
-      "interval": 3
+      "interval": 3,
+      "units": "bytes"
     }
   },
   "widgets": [
@@ -504,7 +516,6 @@
       "type": "microphone",
       "position": "right",
       "group": "audio",
-      "details": true,
       "layout": {
         "type": "row",
         "style": {
@@ -565,6 +576,98 @@
             ]
           }
         ]
+      },
+      "popup": {
+        "layout": {
+          "type": "column",
+          "style": {
+            "spacing": 10,
+            "width": 260
+          },
+          "children": [
+            {
+              "type": "row",
+              "children": [
+                {
+                  "type": "text",
+                  "text": "Microphone",
+                  "role": "heading"
+                },
+                {
+                  "type": "field",
+                  "field": "device",
+                  "role": "secondary",
+                  "alignment": "trailing"
+                }
+              ]
+            },
+            {
+              "type": "slider",
+              "title": "Input Level",
+              "source": "volume",
+              "set": "inputVolume"
+            },
+            {
+              "type": "toggle",
+              "title": "Mute Microphone",
+              "source": "muted",
+              "set": "inputMuted"
+            },
+            {
+              "type": "divider"
+            },
+            {
+              "type": "text",
+              "text": "Input Devices",
+              "role": "key"
+            },
+            {
+              "type": "list",
+              "source": "devices",
+              "style": {
+                "spacing": 4
+              },
+              "row": {
+                "type": "row",
+                "selectInputDeviceField": "id",
+                "style": {
+                  "paddingHorizontal": 6,
+                  "paddingVertical": 4,
+                  "cornerRadius": 2
+                },
+                "children": [
+                  {
+                    "type": "text",
+                    "text": "\u25cf",
+                    "showWhen": {
+                      "field": "selected",
+                      "equals": "true"
+                    },
+                    "style": {
+                      "foreground": "#4ade80"
+                    }
+                  },
+                  {
+                    "type": "text",
+                    "text": "\u25cb",
+                    "hideWhen": {
+                      "field": "selected",
+                      "equals": "true"
+                    },
+                    "style": {
+                      "foreground": "#5e6776"
+                    }
+                  },
+                  {
+                    "type": "field",
+                    "field": "name"
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        "style": {}
       }
     },
     {
@@ -634,6 +737,31 @@
             }
           }
         ]
+      }
+    },
+    {
+      "id": "controls",
+      "type": "quickToggles",
+      "position": "right",
+      "group": "net",
+      "tiles": [
+        "wifi",
+        "bluetooth",
+        "network",
+        "keepAwake",
+        "brightness",
+        "darkMode",
+        "nightShift",
+        "trueTone",
+        "ejectDisks",
+        "lockScreen"
+      ],
+      "layout": {
+        "type": "text",
+        "text": "BT",
+        "style": {
+          "foreground": "#8b95a5"
+        }
       }
     },
     {
