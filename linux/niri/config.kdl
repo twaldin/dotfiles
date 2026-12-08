@@ -121,7 +121,7 @@ recent-windows {
 }
 
 window-rule {
-    match app-id="^waybar-popup$"
+    match app-id=r#"^org\.waybar\.popup$"#
     open-floating true
     default-column-width { fixed 960; }
     default-window-height { fixed 620; }

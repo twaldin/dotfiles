@@ -16,7 +16,7 @@
       "space-7": "7", "space-8": "8", "space-9": "9"
     }
   },
-  "niri/window": { "max-length": 42, "icon-size": 16 },
+  "niri/window": { "max-length": 42 },
   "custom/mpris": {
     // Waybar 0.16 can leave the last track visible after a player stops.
     "exec": "track=$(playerctl metadata --format '{{status}} {{title}}' 2>/dev/null) || exit 0; case \"$track\" in Playing\\ ?*|Paused\\ ?*) printf '%s' \"${track#* }\" | jq -Rsc '{text: (gsub(\"[\\r\\n]+\"; \" \")), tooltip: .}' ;; esac",
@@ -34,14 +34,14 @@
     "interval": 2,
     "format": "<span foreground='#8b95a5'>CPU</span> {usage}%",
     "tooltip-format": "CPU {usage}% · {avg_frequency:.2f} GHz\nLoad: {load}\nClick: btop · Right-click: CoolerControl fans",
-    "on-click": "ghostty --class=waybar-popup --title='System Monitor' -e btop",
+    "on-click": "ghostty --class=org.waybar.popup --title='System Monitor' -e btop",
     "on-click-right": "chromium --app=http://127.0.0.1:11987"
   },
   "memory": {
     "interval": 5,
     "format": "<span foreground='#8b95a5'>RAM</span> {used:.1f} GiB",
     "tooltip-format": "{used:.1f} / {total:.1f} GiB used ({percentage}%)\nSwap: {swapUsed:.1f} / {swapTotal:.1f} GiB\nClick for btop",
-    "on-click": "ghostty --class=waybar-popup --title='System Monitor' -e btop"
+    "on-click": "ghostty --class=org.waybar.popup --title='System Monitor' -e btop"
   },
   "disk": {
     "interval": 30,
@@ -54,7 +54,7 @@
     "format-warning": "<span foreground='#fbbf24'>●</span> <span foreground='#8b95a5'>Disk</span> {percentage_used}%",
     "format-critical": "<span foreground='#f87171'>●</span> <span foreground='#8b95a5'>Disk</span> {percentage_used}%",
     "tooltip-format": "{used} / {total} ({percentage_used}%) · {free} free\nClick for ncdu",
-    "on-click": "ghostty --class=waybar-popup --title='Disk Usage' -e ncdu /"
+    "on-click": "ghostty --class=org.waybar.popup --title='Disk Usage' -e ncdu /"
   },
   "custom/gpu": {
     "exec": "nvidia-smi --query-gpu=temperature.gpu,utilization.gpu,fan.speed,memory.used,memory.total,power.draw --format=csv,noheader,nounits | LC_ALL=C awk -F', ' '/^[0-9]/ { printf \"{\\\"text\\\":\\\"%s%.0f°C\\\",\\\"tooltip\\\":\\\"NVIDIA GeForce RTX 3060 · %.0f°C\\\\nUtil: %s%% · Fan: %s%% · Power: %s W\\\\nVRAM: %s / %s MiB\\\\nClick for nvtop\\\"}\\n\", ($1 >= 80 ? \"<span foreground=\\047#fbbf24\\047>●</span> \" : \"\"), $1, $1, $2, $3, $6, $4, $5 }'",
@@ -62,7 +62,7 @@
     "return-type": "json",
     "format": "<span foreground='#8b95a5'>GPU</span> {}",
     "hide-empty-text": true,
-    "on-click": "ghostty --class=waybar-popup --title='GPU Monitor' -e nvtop",
+    "on-click": "ghostty --class=org.waybar.popup --title='GPU Monitor' -e nvtop",
     "on-click-right": "chromium --app=http://127.0.0.1:11987"
   },
   "pulseaudio": {
@@ -71,7 +71,7 @@
     "tooltip-format": "{desc}\nOutput: {volume}%\nScroll: volume · Click: mute · Right-click: wiremix",
     "scroll-step": 2,
     "on-click": "wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle",
-    "on-click-right": "ghostty --class=waybar-popup --title='Audio Mixer' -e wiremix"
+    "on-click-right": "ghostty --class=org.waybar.popup --title='Audio Mixer' -e wiremix"
   },
   "pulseaudio#source": {
     "target": "source",
@@ -83,7 +83,7 @@
     "on-scroll-up": "wpctl set-volume @DEFAULT_AUDIO_SOURCE@ 2%+ -l 1.0",
     "on-scroll-down": "wpctl set-volume @DEFAULT_AUDIO_SOURCE@ 2%-",
     "on-click": "wpctl set-mute @DEFAULT_AUDIO_SOURCE@ toggle",
-    "on-click-right": "ghostty --class=waybar-popup --title='Audio Mixer' -e wiremix"
+    "on-click-right": "ghostty --class=org.waybar.popup --title='Audio Mixer' -e wiremix"
   },
   "network": {
     "interval": 3,
@@ -97,7 +97,7 @@
     "tooltip-format-linked": "{ifname}: no IP address\nClick for nmtui",
     "tooltip-format-disconnected": "No network connection\nClick for nmtui",
     "tooltip-format-disabled": "Networking disabled\nClick for nmtui",
-    "on-click": "ghostty --class=waybar-popup --title='Network' -e nmtui"
+    "on-click": "ghostty --class=org.waybar.popup --title='Network' -e nmtui"
   },
   "bluetooth": {
     "format": "<span foreground='#8b95a5'>BT</span>",
@@ -109,7 +109,7 @@
     "tooltip-format-connected": "{controller_alias} · {num_connections} connected\n{device_enumerate}\nClick for bluetui · Right-click: power",
     "tooltip-format-enumerate-connected": "{device_alias}",
     "tooltip-format-enumerate-connected-battery": "{device_alias} ({device_battery_percentage}%)",
-    "on-click": "ghostty --class=waybar-popup --title='Bluetooth' -e bluetui",
+    "on-click": "ghostty --class=org.waybar.popup --title='Bluetooth' -e bluetui",
     "on-click-right": "sh -c 'bluetoothctl show | grep -q \"Powered: yes\" && bluetoothctl power off || bluetoothctl power on'"
   },
   "custom/notifications": {

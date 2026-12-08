@@ -18,3 +18,4 @@ Thumbs.db
 
 # Local environment files
 .env.local
+karabiner/automatic_backups/

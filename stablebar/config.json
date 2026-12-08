@@ -34,7 +34,8 @@
       "cornerRadius": 0
     },
     "motion": "none",
-    "morphPopups": true
+    "morphPopups": true,
+    "spacing": 8
   },
   "screens": {
     "monitor": {
