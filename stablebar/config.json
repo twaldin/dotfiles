@@ -282,6 +282,9 @@
             ]
           }
         ]
+      },
+      "actions": {
+        "rightClick": "open -b eu.exelban.Stats"
       }
     },
     {
@@ -320,7 +323,10 @@
           }
         ]
       },
-      "details": true
+      "details": true,
+      "actions": {
+        "rightClick": "open -b eu.exelban.Stats"
+      }
     },
     {
       "id": "disk",

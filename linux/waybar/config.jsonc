@@ -33,8 +33,9 @@
   "cpu": {
     "interval": 2,
     "format": "<span foreground='#8b95a5'>CPU</span> {usage}%",
-    "tooltip-format": "CPU {usage}% · {avg_frequency:.2f} GHz\nLoad: {load}\nClick for btop",
-    "on-click": "ghostty --class=waybar-popup --title='System Monitor' -e btop"
+    "tooltip-format": "CPU {usage}% · {avg_frequency:.2f} GHz\nLoad: {load}\nClick: btop · Right-click: CoolerControl fans",
+    "on-click": "ghostty --class=waybar-popup --title='System Monitor' -e btop",
+    "on-click-right": "chromium --app=http://127.0.0.1:11987"
   },
   "memory": {
     "interval": 5,
@@ -61,7 +62,8 @@
     "return-type": "json",
     "format": "<span foreground='#8b95a5'>GPU</span> {}",
     "hide-empty-text": true,
-    "on-click": "ghostty --class=waybar-popup --title='GPU Monitor' -e nvtop"
+    "on-click": "ghostty --class=waybar-popup --title='GPU Monitor' -e nvtop",
+    "on-click-right": "chromium --app=http://127.0.0.1:11987"
   },
   "pulseaudio": {
     "format": "<span foreground='#8b95a5'>Vol</span> {volume}%",
