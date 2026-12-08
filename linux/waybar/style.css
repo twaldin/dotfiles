@@ -1,52 +1,101 @@
+@define-color bar #0e1014;
+@define-color rule #232832;
+@define-color popup #181c23;
+@define-color chip #222730;
+@define-color edge #363e4c;
+@define-color text #e8ecf2;
+@define-color muted #8b95a5;
+@define-color empty #5e6776;
+@define-color red #f87171;
+
 * {
   font-family: "JetBrainsMono Nerd Font", monospace;
-  font-size: 13px;
+  font-size: 12.5px;
   min-height: 0;
-}
-
-window#waybar {
-  background: transparent;
-  color: #e7eaed;
-}
-
-#workspaces, #window, #tray, #network, #pulseaudio, #clock {
-  background: #181b1f;
-  border: 1px solid #343a40;
-  border-radius: 8px;
-  margin: 4px 2px;
-  padding: 0 8px;
-}
-
-#workspaces {
-  padding: 0 2px;
-  margin-left: 8px;
-}
-
-#workspaces button {
-  border: 0;
-  border-radius: 5px;
   box-shadow: none;
-  color: #c5cbd3;
-  margin: 2px;
-  padding: 0 5px;
   text-shadow: none;
 }
 
+window#waybar {
+  background: @bar;
+  color: @text;
+  border-bottom: 1px solid @rule;
+}
+
+#workspaces {
+  margin: 0 8px;
+}
+
+#workspaces button {
+  background: none;
+  color: @text;
+  border: 1px solid transparent;
+  border-radius: 2px;
+  margin: 3px 1px;
+  padding: 0 6px;
+}
+
+#workspaces button.empty {
+  color: @empty;
+}
+
+#workspaces button:hover,
 #workspaces button.active {
-  background: #303744;
-  color: #e7eaed;
+  background: @chip;
+  border-color: @edge;
+  color: @text;
 }
 
 #workspaces button.urgent {
-  color: #ff5d62;
+  background-image: radial-gradient(circle, @red 1.5px, transparent 2px);
+  background-position: right top;
+  background-repeat: no-repeat;
+  background-size: 6px 6px;
 }
 
-window#waybar.empty #window, #tray.empty {
-  background: transparent;
-  border: 0;
+#window, #custom-mpris, #cpu, #memory, #disk, #custom-gpu, #pulseaudio, #network,
+#bluetooth, #custom-notifications, #tray, #clock {
+  padding: 0 7px;
+}
+
+#window, #pulseaudio:not(.source), #network, #clock {
+  border-left: 1px solid @rule;
+  margin: 6px 0;
+  padding-left: 10px;
+}
+
+#window {
+  color: @muted;
+}
+
+window#waybar.empty #window {
+  border: none;
+  margin: 0;
   padding: 0;
 }
 
 #clock {
-  margin-right: 8px;
+  padding-right: 12px;
+}
+
+#cpu:hover, #memory:hover, #disk:hover, #custom-gpu:hover, #pulseaudio:hover,
+#network:hover, #bluetooth:hover, #custom-notifications:hover, #custom-mpris:hover {
+  background: @chip;
+  border-radius: 2px;
+}
+
+tooltip, menu {
+  background: @popup;
+  color: @text;
+  border: 1px solid @edge;
+  border-radius: 2px;
+}
+
+tooltip label {
+  color: @text;
+  padding: 4px;
+}
+
+menuitem:hover {
+  background: @chip;
 }

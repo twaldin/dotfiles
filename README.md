@@ -15,6 +15,9 @@ my dotfiles: raw nvim on native vim.pack, zsh, tmux, Ghostty, native macOS windo
 | `yabai/` + `skhd/` | recursive native-Space BSP, guarded activation, signed Accessibility wrappers |
 | `aerospace/` | inactive, reversible window-manager fallback |
 | `sketchybar/` | pinned SbarLua bar, static calendar status, supported status and control surfaces |
+| `omniwm/` | Niri-style scrolling macOS window manager (`init.luau` + `settings.luau`) |
+| `stablebar/` | flat Waybar-matched macOS top bar (`config.json`; right-click CPU/RAM opens `Stats.app` for fans) |
+| `karabiner/` | Caps Lock → Hyper (`⌃⌥⌘`) / tap Esc + external keyboard Cmd/Opt swap |
 | `scripts/` | tmux-sessionizer, Ghostty base16 theme switcher, Claude statusline |
 | `zen/` | zen browser userChrome.css + mods export |
 | `agents/` | the old agent setup; each machine drops it when it moves to tstack (below) |
@@ -46,6 +49,9 @@ ln -s "$PWD/yabai"                       ~/.config/yabai
 ln -s "$PWD/skhd"                        ~/.config/skhd
 ln -s "$PWD/aerospace"                   ~/.config/aerospace
 ln -s "$PWD/sketchybar"                  ~/.config/sketchybar
+ln -s "$PWD/omniwm"                      ~/.config/omniwm
+ln -s "$PWD/stablebar"                   ~/.config/stablebar
+ln -s "$PWD/karabiner"                   ~/.config/karabiner
 ln -s "$PWD/scripts"                     ~/scripts
 mkdir -p "$HOME/Library/LaunchAgents"
 ln -sfn "$PWD/yabai/launch-agents/com.asmvik.yabai.plist" "$HOME/Library/LaunchAgents/com.asmvik.yabai.plist"
@@ -83,7 +89,7 @@ terminal theme is Ghostty's `Hardcore` — nvim follows it automatically.
 
 ## CachyOS desktop
 
-Install `niri`, `xwayland-satellite`, `waybar`, `fuzzel`, `keyd`, `swaybg`, `ghostty`, `zsh`, `neovim`, `wireplumber`, `playerctl`, `jq`, `ttf-jetbrains-mono-nerd`, `wl-clipboard`, `grim`, `slurp`, `fzf`, `fd`, and `ripgrep`. Install `oh-my-posh-bin` from the AUR for the shared prompt. The app hotkeys use `chromium`, `discord`, `steam`, `keepassxc`, and `slack-desktop` (AUR).
+Install `niri`, `xwayland-satellite`, `waybar`, `mako`, `fuzzel`, `keyd`, `swaybg`, `ghostty`, `zsh`, `neovim`, `wireplumber`, `playerctl`, `jq`, `ttf-jetbrains-mono-nerd`, `wl-clipboard`, `grim`, `slurp`, `fzf`, `fd`, `ripgrep`, `btop`, `nvtop`, `ncdu`, `wiremix`, `bluetui`, and `coolercontrold` (with `options nct6683 force=1` in `/etc/modprobe.d/nct6683.conf` + `nct6683` in `/etc/modules-load.d/nct6683.conf` for MSI B850 motherboard fan sensors). Install `oh-my-posh-bin` from the AUR for the shared prompt. The app hotkeys use `chromium`, `discord`, `steam`, `keepassxc`, and `slack-desktop` (AUR).
 
 Back up your existing configs before copying these files from the repo root. If Fedora shares your home, do not replace a destination that Fedora uses. On this PC, the new desktop configs use paths the Fedora GNOME session did not use.
 
