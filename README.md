@@ -15,6 +15,9 @@ my dotfiles: raw nvim on native vim.pack, zsh, tmux, Ghostty, native macOS windo
 | `yabai/` + `skhd/` | recursive native-Space BSP, guarded activation, signed Accessibility wrappers |
 | `aerospace/` | inactive, reversible window-manager fallback |
 | `sketchybar/` | pinned SbarLua bar, static calendar status, supported status and control surfaces |
+| `omniwm/` | Niri-style scrolling macOS window manager (`init.luau` + `settings.luau`) |
+| `stablebar/` | flat Waybar-matched macOS top bar (`config.json`) |
+| `karabiner/` | Caps Lock → Hyper (`⌃⌥⌘`) / tap Esc + external keyboard Cmd/Opt swap |
 | `scripts/` | tmux-sessionizer, Ghostty base16 theme switcher, Claude statusline |
 | `zen/` | zen browser userChrome.css + mods export |
 | `agents/` | the old agent setup; each machine drops it when it moves to tstack (below) |
@@ -46,6 +49,9 @@ ln -s "$PWD/yabai"                       ~/.config/yabai
 ln -s "$PWD/skhd"                        ~/.config/skhd
 ln -s "$PWD/aerospace"                   ~/.config/aerospace
 ln -s "$PWD/sketchybar"                  ~/.config/sketchybar
+ln -s "$PWD/omniwm"                      ~/.config/omniwm
+ln -s "$PWD/stablebar"                   ~/.config/stablebar
+ln -s "$PWD/karabiner/karabiner.json"    ~/.config/karabiner/karabiner.json
 ln -s "$PWD/scripts"                     ~/scripts
 mkdir -p "$HOME/Library/LaunchAgents"
 ln -sfn "$PWD/yabai/launch-agents/com.asmvik.yabai.plist" "$HOME/Library/LaunchAgents/com.asmvik.yabai.plist"
