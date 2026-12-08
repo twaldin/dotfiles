@@ -6,7 +6,7 @@
   "fixed-center": true,
   "modules-left": ["niri/workspaces", "niri/window"],
   "modules-center": ["custom/mpris"],
-  "modules-right": ["cpu", "memory", "custom/gpu", "pulseaudio", "pulseaudio#source", "network", "custom/notifications", "tray", "clock"],
+  "modules-right": ["cpu", "memory", "disk", "custom/gpu", "pulseaudio", "pulseaudio#source", "network", "custom/notifications", "tray", "clock"],
   "niri/workspaces": {
     "format": "{icon}",
     "display-condition": "keep-named",
@@ -25,7 +25,7 @@
     "escape": true,
     "format": "<span foreground='#8b95a5'>Now Playing</span>  {}",
     "hide-empty-text": true,
-    "max-length": 44,
+    "max-length": 36,
     "on-click": "playerctl play-pause",
     "on-scroll-up": "playerctl next",
     "on-scroll-down": "playerctl previous"
@@ -38,6 +38,18 @@
     "interval": 5,
     "format": "<span foreground='#8b95a5'>RAM</span> {used:.1f} GiB",
     "tooltip-format": "{used:.1f} / {total:.1f} GiB used ({percentage}%)"
+  },
+  "disk": {
+    "interval": 30,
+    "path": "/",
+    "states": {
+      "warning": 85,
+      "critical": 92
+    },
+    "format": "<span foreground='#8b95a5'>Disk</span> {percentage_used}%",
+    "format-warning": "<span foreground='#fbbf24'>●</span> <span foreground='#8b95a5'>Disk</span> {percentage_used}%",
+    "format-critical": "<span foreground='#f87171'>●</span> <span foreground='#8b95a5'>Disk</span> {percentage_used}%",
+    "tooltip-format": "{used} / {total} ({percentage_used}%) · {free} free"
   },
   "custom/gpu": {
     "exec": "nvidia-smi --query-gpu=temperature.gpu --format=csv,noheader,nounits | LC_ALL=C awk '/^[0-9]+([.][0-9]+)?$/ { printf \"{\\\"text\\\":\\\"%s%.0f°C\\\",\\\"tooltip\\\":\\\"NVIDIA GeForce RTX 3060 · %.1f°C\\\"}\\n\", ($1 >= 80 ? \"<span foreground=\\047#fbbf24\\047>●</span> \" : \"\"), $1, $1 }'",
@@ -84,7 +96,7 @@
   "tray": { "spacing": 8, "icon-size": 16 },
   "clock": {
     "interval": 60,
-    "format": "{:%a %b %d · %H:%M}",
+    "format": "{:%a %b %d · %I:%M %p}",
     "tooltip-format": "<tt>{calendar}</tt>",
     "calendar": {
       "mode": "month",

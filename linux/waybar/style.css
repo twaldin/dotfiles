@@ -53,7 +53,7 @@ window#waybar {
   background-size: 6px 6px;
 }
 
-#window, #custom-mpris, #cpu, #memory, #custom-gpu, #pulseaudio, #network,
+#window, #custom-mpris, #cpu, #memory, #disk, #custom-gpu, #pulseaudio, #network,
 #custom-notifications, #tray, #clock {
   padding: 0 8px;
 }

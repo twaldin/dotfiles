@@ -10,10 +10,10 @@
     "offset": 0,
     "margin": 0,
     "inset": 8,
-    "spacing": 10,
+    "spacing": 8,
     "belowMenuBar": false,
     "fillNotch": true,
-    "notchSpacing": 12,
+    "notchSpacing": 8,
     "appearance": "dark",
     "followsWallpaper": false,
     "textFollowsBackground": false,
@@ -39,11 +39,17 @@
     "monitor": {
       "bar": {
         "height": 32
+      },
+      "defaults": {
+        "fontSize": 12.5
       }
     },
     "vertical": {
       "bar": {
         "height": 32
+      },
+      "defaults": {
+        "fontSize": 12.5
       }
     }
   },
@@ -59,10 +65,10 @@
     "accent": "#4ade80",
     "accentText": "#0e1014",
     "fontName": "JetBrainsMono Nerd Font",
-    "fontSize": 12.5,
+    "fontSize": 12,
     "fontWeight": "regular",
     "iconSize": 12,
-    "paddingHorizontal": 5,
+    "paddingHorizontal": 4,
     "paddingVertical": 0,
     "height": 24,
     "spacing": 5,
@@ -90,7 +96,7 @@
     "cornerRadius": 0,
     "paddingHorizontal": 0,
     "paddingVertical": 0,
-    "spacing": 6
+    "spacing": 4
   },
   "groups": {
     "sys": {
@@ -128,7 +134,7 @@
     "indicator": "background",
     "style": {
       "fontName": "JetBrainsMono Nerd Font",
-      "fontSize": 12.5,
+      "fontSize": 12,
       "foreground": "#e8ecf2",
       "height": 24,
       "cornerRadius": 2,
@@ -237,7 +243,7 @@
       "layout": {
         "type": "row",
         "style": {
-          "spacing": 5
+          "spacing": 4
         },
         "children": [
           {
@@ -274,7 +280,7 @@
       "layout": {
         "type": "row",
         "style": {
-          "spacing": 5
+          "spacing": 4
         },
         "children": [
           {
@@ -285,12 +291,85 @@
             }
           },
           {
-            "type": "field",
-            "field": "memoryUsed"
+            "type": "row",
+            "style": {
+              "spacing": 0
+            },
+            "children": [
+              {
+                "type": "field",
+                "field": "memory"
+              },
+              {
+                "type": "text",
+                "text": "%"
+              }
+            ]
           }
         ]
       },
       "details": true
+    },
+    {
+      "id": "disk",
+      "type": "disk",
+      "position": "right",
+      "group": "sys",
+      "details": true,
+      "layout": {
+        "type": "row",
+        "style": {
+          "spacing": 4
+        },
+        "children": [
+          {
+            "type": "text",
+            "text": "\u25cf",
+            "showWhen": {
+              "value": "disk",
+              "above": 0.92
+            },
+            "style": {
+              "foreground": "#f87171"
+            }
+          },
+          {
+            "type": "text",
+            "text": "\u25cf",
+            "showWhen": {
+              "value": "disk",
+              "above": 0.85,
+              "below": 0.9199
+            },
+            "style": {
+              "foreground": "#fbbf24"
+            }
+          },
+          {
+            "type": "text",
+            "text": "Disk",
+            "style": {
+              "foreground": "#8b95a5"
+            }
+          },
+          {
+            "type": "row",
+            "style": {
+              "spacing": 0
+            },
+            "children": [
+              {
+                "type": "field",
+                "field": "percent"
+              },
+              {
+                "type": "text",
+                "text": "%"
+              }
+            ]
+          }
+        ]
+      }
     },
     {
       "id": "battery",
@@ -305,7 +384,7 @@
           "equals": "false"
         },
         "style": {
-          "spacing": 5
+          "spacing": 4
         },
         "children": [
           {
@@ -365,7 +444,7 @@
       "layout": {
         "type": "row",
         "style": {
-          "spacing": 5
+          "spacing": 4
         },
         "children": [
           {
@@ -429,7 +508,7 @@
       "layout": {
         "type": "row",
         "style": {
-          "spacing": 5
+          "spacing": 4
         },
         "children": [
           {
@@ -497,7 +576,7 @@
       "layout": {
         "type": "row",
         "style": {
-          "spacing": 5
+          "spacing": 4
         },
         "children": [
           {
@@ -561,10 +640,10 @@
       "id": "clock",
       "type": "clock",
       "position": "right",
-      "format": "EEE MMM dd \u00b7 HH:mm",
+      "format": "EEE MMM d \u00b7 h:mm a",
       "details": true,
       "style": {
-        "paddingLeading": 4,
+        "paddingLeading": 3,
         "paddingTrailing": 4
       }
     }
