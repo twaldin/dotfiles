@@ -2,15 +2,15 @@
   "$schema": "https://raw.githubusercontent.com/stablebox/StableBar/v0.21.0/stablebar.schema.json",
   "workspaceSource": "omniwm",
   "theme": {
-    "id": "built-in",
-    "enabled": false
+    "id": "classic",
+    "enabled": false,
+    "version": "1.0.0"
   },
   "bar": {
     "height": 38,
     "offset": 0,
     "margin": 0,
     "inset": 8,
-    "spacing": 8,
     "belowMenuBar": false,
     "fillNotch": true,
     "notchSpacing": 8,
@@ -55,11 +55,8 @@
     }
   },
   "defaults": {
-    "background": null,
     "hoverBackground": "#222730",
-    "borderColor": null,
     "borderWidth": 0,
-    "shadowColor": null,
     "shadowRadius": 0,
     "cornerRadius": 2,
     "foreground": "#e8ecf2",
@@ -77,22 +74,19 @@
       "open": {
         "background": "#222730"
       },
-      "warning": {
-        "foreground": "#fbbf24"
-      },
-      "critical": {
-        "foreground": "#f87171"
-      },
       "muted": {
         "foreground": "#8b95a5"
       }
-    }
+    },
+    "background": "#00000000",
+    "borderColor": "#00000000",
+    "shadowColor": "#00000000"
   },
   "groupDefaults": {
-    "background": null,
-    "borderColor": null,
+    "background": "#00000000",
+    "borderColor": "#00000000",
     "borderWidth": 0,
-    "shadowColor": null,
+    "shadowColor": "#00000000",
     "shadowRadius": 0,
     "cornerRadius": 0,
     "paddingHorizontal": 0,
@@ -188,7 +182,7 @@
       "position": "left",
       "style": {
         "paddingHorizontal": 0,
-        "hoverBackground": null
+        "hoverBackground": "#00000000"
       },
       "workspace": {
         "showEmpty": true,
@@ -201,7 +195,7 @@
       "position": "left",
       "style": {
         "foreground": "#8b95a5",
-        "hoverBackground": null,
+        "hoverBackground": "#00000000",
         "paddingLeading": 4,
         "paddingTrailing": 4,
         "maxWidth": 320
@@ -373,7 +367,8 @@
           {
             "type": "row",
             "style": {
-              "spacing": 0
+              "spacing": 0,
+              "foreground": "#e8ecf2"
             },
             "children": [
               {
