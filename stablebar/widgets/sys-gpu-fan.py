@@ -1,15 +1,13 @@
 #!/usr/bin/env python3
 """Unified Void Ink StableBar telemetry: CPU, RAM, Apple Silicon GPU, Temps & Fans."""
-import ctypes, json, os, re, struct, subprocess
+import ctypes, json, os, re, shlex, struct, subprocess
 
 SMC_BIN = "/Applications/Stats.app/Contents/Resources/smc"
 FANCTL = os.path.expanduser("~/.config/stablebar/widgets/fanctl.py")
 
 def get_cpu_mem_load():
-    # Fast top/vm_stat/sysctl without spawning heavy tools
     load = os.getloadavg()
     load_str = f"{load[0]:.2f} {load[1]:.2f} {load[2]:.2f}"
-    # CPU % via ps sum / ncpu (fast, <15ms)
     ncpu = os.cpu_count() or 1
     try:
         ps_out = subprocess.check_output(["ps", "-A", "-o", "%cpu"], text=True)
@@ -17,7 +15,6 @@ def get_cpu_mem_load():
         cpu_pct = min(100, int(round(cpu_sum / ncpu)))
     except Exception:
         cpu_pct = 0
-    # RAM via sysctl + vm_stat
     try:
         total_b = int(subprocess.check_output(["sysctl", "-n", "hw.memsize"], text=True).strip())
         vm = subprocess.check_output(["vm_stat"], text=True)
@@ -26,7 +23,6 @@ def get_cpu_mem_load():
         def pages(label):
             m = re.search(rf"{re.escape(label)}:\s+(\d+)\.", vm)
             return int(m.group(1)) if m else 0
-        # Activity Monitor "Memory Used" ~ active + wired + compressed
         used_pages = pages("Pages active") + pages("Pages wired down") + pages("Pages occupied by compressor")
         used_b = used_pages * page_sz
         mem_pct = min(100, int(round(used_b * 100.0 / total_b)))
@@ -91,23 +87,20 @@ def get_smc_temps_and_fans():
         out = subprocess.check_output([SMC_BIN, "fans"], text=True)
         cur = None
         for line in out.splitlines():
-            m = re.match(r"^(\d+):\s+Fan", line)
+            m = re.match(r"^(\d+):\s+\S", line)
             if m:
-                cur = {"id": int(m.group(1)), "actual": 0.0, "min": 2317.0, "max": 7000.0, "target": 0.0, "mode": "auto"}
+                cur = {"id": int(m.group(1)), "actual": 0.0, "min": None, "max": None, "mode": "auto"}
                 fans.append(cur)
             elif cur is not None:
                 if line.startswith("Actual speed:"):
-                    v = float(line.split(":")[1].strip())
+                    v = float(line.split(":", 1)[1].strip())
                     cur["actual"] = max(0.0, v)
                 elif line.startswith("Minimal speed:"):
-                    cur["min"] = float(line.split(":")[1].strip())
+                    cur["min"] = float(line.split(":", 1)[1].strip())
                 elif line.startswith("Maximum speed:"):
-                    cur["max"] = float(line.split(":")[1].strip())
-                elif line.startswith("Target speed:"):
-                    v = float(line.split(":")[1].strip())
-                    cur["target"] = max(0.0, v)
+                    cur["max"] = float(line.split(":", 1)[1].strip())
                 elif line.startswith("Mode:"):
-                    cur["mode"] = line.split(":")[1].strip()
+                    cur["mode"] = line.split(":", 1)[1].strip().lower()
     except Exception:
         pass
     return cpu_temp, gpu_temp, fans
@@ -118,8 +111,8 @@ def main():
     cpu_temp, gpu_temp, fans = get_smc_temps_and_fans()
 
     max_rpm = int(round(max((f["actual"] for f in fans), default=0)))
-    max_cap = max((f["max"] for f in fans), default=7000.0)
-    fan_pct = min(100, int(round((max_rpm / max_cap) * 100))) if max_rpm > 0 else 0
+    valid_maxes = [f["max"] for f in fans if f["max"] is not None and f["max"] > 0]
+    fan_pct = min(100, int(round((max_rpm / max(valid_maxes)) * 100))) if (max_rpm > 0 and valid_maxes) else 0
     is_manual = any(f["mode"] == "forced" for f in fans)
     fan_mode = "MANUAL" if is_manual else "AUTO"
     if len(fans) >= 2:
@@ -131,7 +124,6 @@ def main():
     else:
         fan_rpm_str = "N/A"
 
-    # Compact fan badge in bar only when fans are active or forced
     if is_manual:
         fan_bar = f"{max_rpm // 1000}.{(max_rpm % 1000) // 100}k" if max_rpm >= 1000 else "MAN"
     elif max_rpm >= 1000:
@@ -139,29 +131,35 @@ def main():
     else:
         fan_bar = ""
 
+    quoted_fanctl = shlex.quote(FANCTL)
     out = {
-        "chip": chip,
-        "cpu": str(cpu_pct),
-        "cpuValue": round(cpu_pct / 100.0, 3),
-        "cpuTemp": f"{cpu_temp}°C" if cpu_temp is not None else "--",
-        "load": load_str,
-        "mem": str(mem_pct),
-        "memValue": round(mem_pct / 100.0, 3),
-        "memDetail": f"{mem_used:.1f} / {mem_total:.0f} GiB",
-        "gpu": str(gpu_util),
-        "gpuValue": round(gpu_util / 100.0, 3),
-        "gpuTemp": f"{gpu_temp}°C" if gpu_temp is not None else "--",
-        "gpuMem": f"{gpu_mem:.1f} GiB",
-        "gpuDetail": f"Rend {gpu_rend}% · Tile {gpu_tile}% · {gpu_mem:.1f} GiB",
-        "fanMode": fan_mode,
-        "fanRpm": fan_rpm_str,
-        "fanBar": fan_bar,
-        "fanValue": round(fan_pct / 100.0, 3),
-        "cmdAuto": f"/usr/bin/python3 {FANCTL} auto",
-        "cmdQuiet": f"/usr/bin/python3 {FANCTL} quiet",
-        "cmdMed": f"/usr/bin/python3 {FANCTL} med",
-        "cmdMax": f"/usr/bin/python3 {FANCTL} max",
-        "cmdStats": "open -b eu.exelban.Stats"
+        "text": f"CPU {cpu_pct}% RAM {mem_pct}% GPU {gpu_util}%",
+        "fields": {
+            "chip": chip,
+            "cpu": str(cpu_pct),
+            "cpuTemp": f"{cpu_temp}°C" if cpu_temp is not None else "--",
+            "load": load_str,
+            "mem": str(mem_pct),
+            "memDetail": f"{mem_used:.1f} / {mem_total:.0f} GiB",
+            "gpu": str(gpu_util),
+            "gpuTemp": f"{gpu_temp}°C" if gpu_temp is not None else "--",
+            "gpuMem": f"{gpu_mem:.1f} GiB",
+            "gpuDetail": f"Rend {gpu_rend}% · Tile {gpu_tile}% · {gpu_mem:.1f} GiB",
+            "fanMode": fan_mode,
+            "fanRpm": fan_rpm_str,
+            "fanBar": fan_bar,
+            "cmdAuto": f"/usr/bin/python3 {quoted_fanctl} auto",
+            "cmdQuiet": f"/usr/bin/python3 {quoted_fanctl} quiet",
+            "cmdMed": f"/usr/bin/python3 {quoted_fanctl} med",
+            "cmdMax": f"/usr/bin/python3 {quoted_fanctl} max",
+            "cmdStats": "open -b eu.exelban.Stats",
+        },
+        "values": {
+            "cpuValue": round(cpu_pct / 100.0, 3),
+            "memValue": round(mem_pct / 100.0, 3),
+            "gpuValue": round(gpu_util / 100.0, 3),
+            "fanValue": round(fan_pct / 100.0, 3),
+        },
     }
     print(json.dumps(out))
 

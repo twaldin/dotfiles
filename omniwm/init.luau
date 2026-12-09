@@ -104,7 +104,7 @@ local function bindApp(key: string, bundleId: string)
         else
             omniwm.dispatch("window", "focus", best.id)
         end
-    end, { reads = { "windows" } })
+    end, { reads = { "windows", "details" } })
 end
 
 -- Hyper+<letter> app bindings (Note: Hyper+W stays free for Superwhisper voice trigger)
@@ -142,11 +142,11 @@ local function revealIfParked(e: ConfigAppEvent)
 end
 
 omniwm.on("app.activated", revealIfParked, {
-    reads = { "windows" },
+    reads = { "windows", "details" },
     filter = { bundleId = scratchpadBundleIds },
 })
 omniwm.on("app.shown", revealIfParked, {
-    reads = { "windows" },
+    reads = { "windows", "details" },
     filter = { bundleId = scratchpadBundleIds },
 })
 
@@ -161,4 +161,4 @@ omniwm.keymap.set("Hyper+Shift+Grave", function(ctx: ConfigContext)
             return
         end
     end
-end, { reads = { "windows" } })
+end, { reads = { "windows", "details" } })

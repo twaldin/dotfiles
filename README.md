@@ -95,7 +95,7 @@ Apps needed: `OmniWM`, `StableBar`, `Karabiner-Elements`, `Stats` (bundles `/App
 
 1. Symlink `omniwm/`, `stablebar/`, `karabiner/`, `terminal/ghostty/`, `nvim/`, `zsh/`, `tmux/`, `scripts/` above (preserve host-specific `devices` in `~/.config/karabiner/karabiner.json` if external keyboards differ).
 2. Run `./macos/defaults.sh` (hides desktop icons + frees `Cmd+Space`).
-3. Grant Accessibility to `OmniWM` (System Settings → Privacy & Security → Accessibility) and ensure passwordless sudo drop-in is present if using StableBar SMC fan presets.
+3. Grant Accessibility to `OmniWM` (System Settings → Privacy & Security → Accessibility). For optional StableBar SMC fan presets without granting broad root, add a narrow sudoers rule allowing only `/Applications/Stats.app/Contents/Resources/smc` (e.g. `printf '%s ALL=(root) NOPASSWD: /Applications/Stats.app/Contents/Resources/smc\n' "$USER" | sudo tee /etc/sudoers.d/91-stats-smc >/dev/null && sudo chmod 0440 /etc/sudoers.d/91-stats-smc`), or leave manual fan presets unused.
 
 ## CachyOS desktop
 
