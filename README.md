@@ -22,7 +22,7 @@ my dotfiles: raw nvim on native vim.pack, zsh, tmux, Ghostty, native macOS windo
 | `scripts/` | tmux-sessionizer, Ghostty base16 theme switcher, Claude statusline |
 | `zen/` | zen browser userChrome.css + mods export |
 | `agents/` | the old agent setup; each machine drops it when it moves to tstack (below) |
-| `linux/` | CachyOS desktop: niri, Waybar, Fuzzel, keyd, Ghostty, and zsh |
+| `linux/` | CachyOS desktop: niri, Waybar with native GTK4 popups, Fuzzel, keyd, Ghostty, and zsh |
 
 ## nvim
 
@@ -91,7 +91,7 @@ terminal theme is Ghostty's `Hardcore` — nvim follows it automatically.
 
 ## zero-to-restored macOS checklist
 
-Apps needed: `OmniWM`, `StableBar`, `Karabiner-Elements`, `Stats` (bundles `/Applications/Stats.app/Contents/Resources/smc` used by `stablebar/widgets/fanctl.py`), `Ghostty`, `Search.app`, `Superwhisper`, `KeePassXC`, `Slack`, `Discord`, `easl`, and font `JetBrainsMono Nerd Font`.
+Apps needed: `OmniWM`, `StableBar`, `Karabiner-Elements`, `Stats` (bundles `/Applications/Stats.app/Contents/Resources/smc` used by `stablebar/widgets/sys-gpu-fan.py`), `Ghostty`, `Search.app`, `Superwhisper`, `KeePassXC`, `Slack`, `Discord`, `easl`, and font `JetBrainsMono Nerd Font`.
 
 1. Symlink `omniwm/`, `stablebar/`, `karabiner/`, `terminal/ghostty/`, `nvim/`, `zsh/`, `tmux/`, `scripts/` above (preserve host-specific `devices` in `~/.config/karabiner/karabiner.json` if external keyboards differ).
 2. Run `./macos/defaults.sh` (hides desktop icons + frees `Cmd+Space`).
@@ -99,7 +99,7 @@ Apps needed: `OmniWM`, `StableBar`, `Karabiner-Elements`, `Stats` (bundles `/App
 
 ## CachyOS desktop
 
-Install `niri`, `xwayland-satellite`, `waybar`, `mako`, `fuzzel`, `keyd`, `swaybg`, `ghostty`, `zsh`, `neovim`, `wireplumber`, `playerctl`, `jq`, `ttf-jetbrains-mono-nerd`, `wl-clipboard`, `grim`, `slurp`, `fzf`, `fd`, `ripgrep`, `btop`, `nvtop`, `ncdu`, `wiremix`, `bluetui`, and `coolercontrold` (with `options nct6683 force=1` in `/etc/modprobe.d/nct6683.conf` + `nct6683` in `/etc/modules-load.d/nct6683.conf` for MSI B850 motherboard fan sensors). Install `oh-my-posh-bin` from the AUR for the shared prompt. The app hotkeys use `chromium`, `discord`, `steam`, `keepassxc`, and `slack-desktop` (AUR).
+Install `niri`, `xwayland-satellite`, `waybar`, `mako`, `fuzzel`, `keyd`, `swaybg`, `ghostty`, `zsh`, `neovim`, `wireplumber`, `libpulse`, `playerctl`, `jq`, `networkmanager`, `bluez-utils`, `gtk4-layer-shell`, `gcc`, `pkgconf`, `ttf-jetbrains-mono-nerd`, `wl-clipboard`, `grim`, `slurp`, `fzf`, `fd`, `ripgrep`, and `coolercontrold` (with `options nct6683 force=1` in `/etc/modprobe.d/nct6683.conf` + `nct6683` in `/etc/modules-load.d/nct6683.conf` for MSI B850 motherboard fan sensors). Install `oh-my-posh-bin` from the AUR for the shared prompt. The app hotkeys use `chromium`, `discord`, `steam`, `keepassxc`, and `slack-desktop` (AUR).
 
 Back up your existing configs before copying these files from the repo root. If Fedora shares your home, do not replace a destination that Fedora uses. On this PC, the new desktop configs use paths the Fedora GNOME session did not use.
 
@@ -110,6 +110,9 @@ Back up your existing configs before copying these files from the repo root. If 
 	niri validate -c linux/niri/config.kdl
 	install -Dm644 linux/waybar/config.jsonc "$config/waybar/config.jsonc"
 	install -Dm644 linux/waybar/style.css "$config/waybar/style.css"
+	install -Dm755 linux/waybar/scripts/system-status.py "$config/waybar/scripts/system-status.py"
+	install -Dm755 linux/waybar/scripts/audio-status.py "$config/waybar/scripts/audio-status.py"
+	linux/waybar/build-popup.sh
 	install -Dm644 linux/fuzzel/fuzzel.ini "$config/fuzzel/fuzzel.ini"
 	install -Dm644 linux/ghostty/config "$config/ghostty/config"
 	install -Dm644 linux/zsh/.zshrc "$config/zsh/.zshrc"
@@ -124,6 +127,8 @@ Back up your existing configs before copying these files from the repo root. If 
 ```
 
 Ghostty uses 50% live opacity without blur. It starts zsh with the Linux prompt and the `nvim-cachyos` profile. The existing `~/.zshrc` and default Neovim profile are unchanged.
+
+The bar's System, Vol · Mic, network, BT, Now Playing and clock buttons open native GTK4 layer-shell popups from `~/.local/bin/waybar-popup`, which `linux/waybar/build-popup.sh` builds from `linux/waybar/waybar-popup.c`. Click the same button again, press Esc, or click anywhere below the bar to close a popup; clicking another button switches to its popup. The System popup's Fan Control button opens CoolerControl at `http://127.0.0.1:11987` in a Chromium app window. Scroll on Vol · Mic to change the output volume, and right-click it to mute. After deploying, reload Waybar in place with `kill -USR2 <waybar pid>`.
 
 Re-run the copy block to deploy updates from the checkout. If either keyd file changes, repeat its install and reload below. Regular files let you validate and replace the active niri config in its own directory without following another OS's symlinks.
 
