@@ -21,16 +21,15 @@
       "enabled": false
     },
     "style": {
-      "background": "#0e1014",
+      "background": "#000000",
       "cornerRadius": 0,
-      "borderColor": "#232832",
-      "borderWidth": 1,
-      "borderEdges": "bottom"
+      "borderColor": "#000000",
+      "borderWidth": 0
     },
     "divider": {
-      "background": "#232832",
+      "background": "#1c1c1c",
       "width": 1,
-      "height": 18,
+      "height": 14,
       "cornerRadius": 0
     },
     "motion": "none",
@@ -43,7 +42,7 @@
         "height": 32
       },
       "defaults": {
-        "fontSize": 12.5
+        "fontSize": 12
       }
     },
     "vertical": {
@@ -51,37 +50,39 @@
         "height": 32
       },
       "defaults": {
-        "fontSize": 12.5
+        "fontSize": 12
       }
     }
   },
   "defaults": {
-    "hoverBackground": "#222730",
+    "background": "#00000000",
+    "borderColor": "#00000000",
     "borderWidth": 0,
+    "shadowColor": "#00000000",
     "shadowRadius": 0,
-    "cornerRadius": 2,
-    "foreground": "#e8ecf2",
-    "accent": "#4ade80",
-    "accentText": "#0e1014",
+    "cornerRadius": 3,
+    "foreground": "#ededed",
+    "hoverBackground": "#171717",
+    "accent": "#e5e5e5",
+    "accentText": "#000000",
     "fontName": "JetBrainsMono Nerd Font",
     "fontSize": 12,
     "fontWeight": "regular",
     "iconSize": 12,
-    "paddingHorizontal": 4,
+    "paddingHorizontal": 5,
     "paddingVertical": 0,
-    "height": 24,
+    "height": 22,
     "spacing": 5,
     "states": {
       "open": {
-        "background": "#222730"
+        "background": "#171717",
+        "borderColor": "#2a2a2a",
+        "borderWidth": 1
       },
       "muted": {
-        "foreground": "#8b95a5"
+        "foreground": "#737373"
       }
-    },
-    "background": "#00000000",
-    "borderColor": "#00000000",
-    "shadowColor": "#00000000"
+    }
   },
   "groupDefaults": {
     "background": "#00000000",
@@ -106,23 +107,27 @@
     }
   },
   "popupDefaults": {
-    "foreground": "#e8ecf2",
-    "background": "#181c23",
-    "borderColor": "#363e4c",
+    "foreground": "#ededed",
+    "background": "#0a0a0a",
+    "borderColor": "#262626",
     "borderWidth": 1,
-    "cornerRadius": 2,
-    "shadowColor": "#00000080",
-    "shadowRadius": 12,
-    "accent": "#4ade80",
-    "accentText": "#0e1014",
+    "cornerRadius": 6,
+    "shadowColor": "#000000cc",
+    "shadowRadius": 16,
+    "accent": "#e5e5e5",
+    "accentText": "#000000",
     "fontName": "JetBrainsMono Nerd Font",
     "fontSize": 12,
-    "paddingHorizontal": 12,
-    "paddingVertical": 10,
-    "spacing": 8,
+    "fontWeight": "regular",
+    "paddingHorizontal": 14,
+    "paddingVertical": 12,
+    "spacing": 10,
     "states": {
       "hover": {
-        "background": "#222730"
+        "background": "#171717"
+      },
+      "muted": {
+        "foreground": "#737373"
       }
     }
   },
@@ -131,26 +136,26 @@
     "style": {
       "fontName": "JetBrainsMono Nerd Font",
       "fontSize": 12,
-      "foreground": "#e8ecf2",
-      "height": 24,
-      "cornerRadius": 2,
+      "foreground": "#ededed",
+      "height": 22,
+      "cornerRadius": 3,
       "paddingHorizontal": 6,
       "spacing": 2,
       "states": {
         "hover": {
-          "background": "#222730",
-          "borderColor": "#363e4c",
+          "background": "#121212",
+          "borderColor": "#222222",
           "borderWidth": 1,
-          "foreground": "#e8ecf2"
+          "foreground": "#ededed"
         },
         "focused": {
-          "background": "#222730",
-          "borderColor": "#363e4c",
+          "background": "#171717",
+          "borderColor": "#2c2c2c",
           "borderWidth": 1,
-          "foreground": "#e8ecf2"
+          "foreground": "#ededed"
         },
         "empty": {
-          "foreground": "#5e6776"
+          "foreground": "#3f3f3f"
         }
       }
     }
@@ -195,7 +200,7 @@
       "type": "activeApp",
       "position": "left",
       "style": {
-        "foreground": "#8b95a5",
+        "foreground": "#737373",
         "hoverBackground": "#00000000",
         "paddingLeading": 4,
         "paddingTrailing": 4,
@@ -210,10 +215,6 @@
       "id": "now-playing",
       "type": "nowPlaying",
       "position": "center",
-      "display": [
-        "monitor",
-        "vertical"
-      ],
       "style": {
         "maxWidth": 340
       },
@@ -221,106 +222,496 @@
         "type": "row",
         "hideWhenEmpty": "title",
         "style": {
-          "spacing": 8
+          "spacing": 6
         },
         "children": [
           {
             "type": "text",
-            "text": "Now Playing",
+            "text": "\u25b6",
             "style": {
-              "foreground": "#8b95a5"
+              "foreground": "#737373",
+              "fontSize": 9
             }
           },
           {
             "type": "field",
             "field": "title",
             "style": {
-              "foreground": "#e8ecf2"
+              "foreground": "#ededed"
             }
           }
         ]
+      },
+      "popup": {
+        "dismissOnAction": false,
+        "style": {
+          "width": 290
+        },
+        "layout": {
+          "type": "column",
+          "style": {
+            "spacing": 8
+          },
+          "children": [
+            {
+              "type": "text",
+              "text": "Now Playing",
+              "role": "heading"
+            },
+            {
+              "type": "field",
+              "field": "title",
+              "role": "primary"
+            },
+            {
+              "type": "field",
+              "field": "artist",
+              "role": "key",
+              "hideWhenEmpty": "artist"
+            },
+            {
+              "type": "field",
+              "field": "album",
+              "role": "key",
+              "hideWhenEmpty": "album"
+            },
+            {
+              "type": "divider",
+              "role": "separator"
+            },
+            {
+              "type": "row",
+              "style": {
+                "spacing": 8
+              },
+              "children": [
+                {
+                  "type": "text",
+                  "text": "Prev",
+                  "nowPlayingCommand": "previousTrack",
+                  "style": {
+                    "background": "#171717",
+                    "borderColor": "#2c2c2c",
+                    "borderWidth": 1,
+                    "cornerRadius": 4,
+                    "paddingHorizontal": 10,
+                    "paddingVertical": 4,
+                    "foreground": "#f2f2f2"
+                  }
+                },
+                {
+                  "type": "text",
+                  "text": "Play / Pause",
+                  "nowPlayingCommand": "togglePlayPause",
+                  "style": {
+                    "background": "#171717",
+                    "borderColor": "#2c2c2c",
+                    "borderWidth": 1,
+                    "cornerRadius": 4,
+                    "paddingHorizontal": 12,
+                    "paddingVertical": 4,
+                    "foreground": "#f2f2f2"
+                  }
+                },
+                {
+                  "type": "text",
+                  "text": "Next",
+                  "nowPlayingCommand": "nextTrack",
+                  "style": {
+                    "background": "#171717",
+                    "borderColor": "#2c2c2c",
+                    "borderWidth": 1,
+                    "cornerRadius": 4,
+                    "paddingHorizontal": 10,
+                    "paddingVertical": 4,
+                    "foreground": "#f2f2f2"
+                  }
+                }
+              ]
+            }
+          ]
+        }
       }
     },
     {
-      "id": "cpu",
-      "type": "system",
+      "id": "system",
+      "type": "script",
       "position": "right",
       "group": "sys",
-      "details": true,
+      "interval": 3,
+      "command": "/usr/bin/python3 \"$HOME/.config/stablebar/widgets/sys-gpu-fan.py\"",
       "layout": {
         "type": "row",
         "style": {
-          "spacing": 4
+          "spacing": 8
         },
         "children": [
           {
-            "type": "text",
-            "text": "CPU",
+            "type": "row",
             "style": {
-              "foreground": "#8b95a5"
-            }
+              "spacing": 4
+            },
+            "children": [
+              {
+                "type": "text",
+                "text": "CPU",
+                "style": {
+                  "foreground": "#737373"
+                }
+              },
+              {
+                "type": "row",
+                "style": {
+                  "spacing": 0
+                },
+                "children": [
+                  {
+                    "type": "field",
+                    "field": "cpu"
+                  },
+                  {
+                    "type": "text",
+                    "text": "%"
+                  }
+                ]
+              }
+            ]
           },
           {
             "type": "row",
             "style": {
-              "spacing": 0
+              "spacing": 4
             },
             "children": [
               {
-                "type": "field",
-                "field": "cpu"
+                "type": "text",
+                "text": "RAM",
+                "style": {
+                  "foreground": "#737373"
+                }
               },
               {
+                "type": "row",
+                "style": {
+                  "spacing": 0
+                },
+                "children": [
+                  {
+                    "type": "field",
+                    "field": "mem"
+                  },
+                  {
+                    "type": "text",
+                    "text": "%"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "type": "row",
+            "style": {
+              "spacing": 4
+            },
+            "children": [
+              {
                 "type": "text",
-                "text": "%"
+                "text": "GPU",
+                "style": {
+                  "foreground": "#737373"
+                }
+              },
+              {
+                "type": "row",
+                "style": {
+                  "spacing": 0
+                },
+                "children": [
+                  {
+                    "type": "field",
+                    "field": "gpu"
+                  },
+                  {
+                    "type": "text",
+                    "text": "%"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "type": "row",
+            "style": {
+              "spacing": 4
+            },
+            "hideWhenEmpty": "fanBar",
+            "children": [
+              {
+                "type": "text",
+                "text": "FAN",
+                "style": {
+                  "foreground": "#737373"
+                }
+              },
+              {
+                "type": "field",
+                "field": "fanBar"
               }
             ]
           }
         ]
       },
-      "actions": {
-        "rightClick": "open -b eu.exelban.Stats"
-      }
-    },
-    {
-      "id": "ram",
-      "type": "system",
-      "position": "right",
-      "group": "sys",
-      "layout": {
-        "type": "row",
+      "popup": {
+        "dismissOnAction": false,
         "style": {
-          "spacing": 4
+          "width": 310
         },
-        "children": [
-          {
-            "type": "text",
-            "text": "RAM",
-            "style": {
-              "foreground": "#8b95a5"
-            }
+        "layout": {
+          "type": "column",
+          "style": {
+            "spacing": 7
           },
-          {
-            "type": "row",
-            "style": {
-              "spacing": 0
+          "children": [
+            {
+              "type": "row",
+              "children": [
+                {
+                  "type": "text",
+                  "text": "System",
+                  "role": "heading"
+                },
+                {
+                  "type": "field",
+                  "field": "chip",
+                  "alignment": "trailing",
+                  "role": "key"
+                }
+              ]
             },
-            "children": [
-              {
-                "type": "field",
-                "field": "memory"
+            {
+              "type": "row",
+              "children": [
+                {
+                  "type": "text",
+                  "text": "CPU",
+                  "role": "key"
+                },
+                {
+                  "type": "field",
+                  "field": "cpuTemp",
+                  "alignment": "trailing",
+                  "role": "key"
+                },
+                {
+                  "type": "field",
+                  "field": "cpu",
+                  "alignment": "trailing",
+                  "role": "value"
+                },
+                {
+                  "type": "text",
+                  "text": "%",
+                  "role": "value",
+                  "style": {
+                    "width": 12
+                  }
+                }
+              ]
+            },
+            {
+              "type": "progress",
+              "source": "cpuValue",
+              "height": 3,
+              "role": "meter"
+            },
+            {
+              "type": "row",
+              "children": [
+                {
+                  "type": "text",
+                  "text": "Load",
+                  "role": "key"
+                },
+                {
+                  "type": "field",
+                  "field": "load",
+                  "alignment": "trailing",
+                  "role": "key"
+                }
+              ]
+            },
+            {
+              "type": "row",
+              "children": [
+                {
+                  "type": "text",
+                  "text": "Memory",
+                  "role": "key"
+                },
+                {
+                  "type": "field",
+                  "field": "memDetail",
+                  "alignment": "trailing",
+                  "role": "value"
+                }
+              ]
+            },
+            {
+              "type": "progress",
+              "source": "memValue",
+              "height": 3,
+              "role": "meter"
+            },
+            {
+              "type": "row",
+              "children": [
+                {
+                  "type": "text",
+                  "text": "GPU",
+                  "role": "key"
+                },
+                {
+                  "type": "field",
+                  "field": "gpuTemp",
+                  "alignment": "trailing",
+                  "role": "key"
+                },
+                {
+                  "type": "field",
+                  "field": "gpu",
+                  "alignment": "trailing",
+                  "role": "value"
+                },
+                {
+                  "type": "text",
+                  "text": "%",
+                  "role": "value",
+                  "style": {
+                    "width": 12
+                  }
+                }
+              ]
+            },
+            {
+              "type": "progress",
+              "source": "gpuValue",
+              "height": 3,
+              "role": "meter"
+            },
+            {
+              "type": "row",
+              "children": [
+                {
+                  "type": "text",
+                  "text": "GPU Detail",
+                  "role": "key"
+                },
+                {
+                  "type": "field",
+                  "field": "gpuDetail",
+                  "alignment": "trailing",
+                  "role": "key"
+                }
+              ]
+            },
+            {
+              "type": "divider",
+              "role": "separator"
+            },
+            {
+              "type": "row",
+              "children": [
+                {
+                  "type": "text",
+                  "text": "Fans",
+                  "role": "key"
+                },
+                {
+                  "type": "field",
+                  "field": "fanMode",
+                  "alignment": "trailing",
+                  "role": "key"
+                },
+                {
+                  "type": "field",
+                  "field": "fanRpm",
+                  "alignment": "trailing",
+                  "role": "value"
+                }
+              ]
+            },
+            {
+              "type": "progress",
+              "source": "fanValue",
+              "height": 3,
+              "role": "meter"
+            },
+            {
+              "type": "row",
+              "style": {
+                "spacing": 6
               },
-              {
-                "type": "text",
-                "text": "%"
-              }
-            ]
-          }
-        ]
-      },
-      "details": true,
-      "actions": {
-        "rightClick": "open -b eu.exelban.Stats"
+              "children": [
+                {
+                  "type": "text",
+                  "text": "Auto",
+                  "onClickField": "cmdAuto",
+                  "style": {
+                    "background": "#171717",
+                    "borderColor": "#2c2c2c",
+                    "borderWidth": 1,
+                    "cornerRadius": 4,
+                    "paddingHorizontal": 9,
+                    "paddingVertical": 4,
+                    "foreground": "#f2f2f2"
+                  }
+                },
+                {
+                  "type": "text",
+                  "text": "Quiet",
+                  "onClickField": "cmdQuiet",
+                  "style": {
+                    "background": "#171717",
+                    "borderColor": "#2c2c2c",
+                    "borderWidth": 1,
+                    "cornerRadius": 4,
+                    "paddingHorizontal": 9,
+                    "paddingVertical": 4,
+                    "foreground": "#f2f2f2"
+                  }
+                },
+                {
+                  "type": "text",
+                  "text": "Med",
+                  "onClickField": "cmdMed",
+                  "style": {
+                    "background": "#171717",
+                    "borderColor": "#2c2c2c",
+                    "borderWidth": 1,
+                    "cornerRadius": 4,
+                    "paddingHorizontal": 9,
+                    "paddingVertical": 4,
+                    "foreground": "#f2f2f2"
+                  }
+                },
+                {
+                  "type": "text",
+                  "text": "Max",
+                  "onClickField": "cmdMax",
+                  "style": {
+                    "background": "#171717",
+                    "borderColor": "#2c2c2c",
+                    "borderWidth": 1,
+                    "cornerRadius": 4,
+                    "paddingHorizontal": 9,
+                    "paddingVertical": 4,
+                    "foreground": "#f2f2f2"
+                  }
+                }
+              ]
+            }
+          ]
+        }
       }
     },
     {
@@ -360,16 +751,15 @@
           },
           {
             "type": "text",
-            "text": "Disk",
+            "text": "SSD",
             "style": {
-              "foreground": "#8b95a5"
+              "foreground": "#737373"
             }
           },
           {
             "type": "row",
             "style": {
-              "spacing": 0,
-              "foreground": "#e8ecf2"
+              "spacing": 0
             },
             "children": [
               {
@@ -409,7 +799,7 @@
               "equals": "charging"
             },
             "style": {
-              "foreground": "#4ade80"
+              "foreground": "#6ee7b7"
             }
           },
           {
@@ -425,9 +815,9 @@
           },
           {
             "type": "text",
-            "text": "Bat",
+            "text": "BAT",
             "style": {
-              "foreground": "#8b95a5"
+              "foreground": "#737373"
             }
           },
           {
@@ -474,28 +864,32 @@
           },
           {
             "type": "text",
-            "text": "Vol",
+            "text": "VOL",
             "hideWhen": {
               "field": "muted",
               "equals": "true"
             },
             "style": {
-              "foreground": "#8b95a5"
+              "foreground": "#737373"
             }
           },
           {
             "type": "text",
-            "text": "Muted",
+            "text": "MUTE",
             "showWhen": {
               "field": "muted",
               "equals": "true"
             },
             "style": {
-              "foreground": "#8b95a5"
+              "foreground": "#737373"
             }
           },
           {
             "type": "row",
+            "hideWhen": {
+              "field": "muted",
+              "equals": "true"
+            },
             "style": {
               "spacing": 0
             },
@@ -537,24 +931,24 @@
           },
           {
             "type": "text",
-            "text": "Mic",
+            "text": "MIC",
             "hideWhen": {
               "field": "muted",
               "equals": "true"
             },
             "style": {
-              "foreground": "#8b95a5"
+              "foreground": "#737373"
             }
           },
           {
             "type": "text",
-            "text": "Mic muted",
+            "text": "MIC OFF",
             "showWhen": {
               "field": "muted",
               "equals": "true"
             },
             "style": {
-              "foreground": "#8b95a5"
+              "foreground": "#737373"
             }
           },
           {
@@ -584,7 +978,7 @@
           "type": "column",
           "style": {
             "spacing": 10,
-            "width": 260
+            "width": 270
           },
           "children": [
             {
@@ -635,7 +1029,7 @@
                 "style": {
                   "paddingHorizontal": 6,
                   "paddingVertical": 4,
-                  "cornerRadius": 2
+                  "cornerRadius": 3
                 },
                 "children": [
                   {
@@ -646,7 +1040,7 @@
                       "equals": "true"
                     },
                     "style": {
-                      "foreground": "#4ade80"
+                      "foreground": "#e5e5e5"
                     }
                   },
                   {
@@ -657,7 +1051,7 @@
                       "equals": "true"
                     },
                     "style": {
-                      "foreground": "#5e6776"
+                      "foreground": "#3f3f3f"
                     }
                   },
                   {
@@ -692,7 +1086,7 @@
               "equals": "offline"
             },
             "style": {
-              "foreground": "#4ade80"
+              "foreground": "#6ee7b7"
             }
           },
           {
@@ -708,7 +1102,7 @@
           },
           {
             "type": "text",
-            "text": "Wi-Fi",
+            "text": "WI-FI",
             "showWhen": {
               "field": "connection",
               "equals": "wifi"
@@ -724,7 +1118,7 @@
           },
           {
             "type": "text",
-            "text": "Online",
+            "text": "NET",
             "showWhen": {
               "field": "connection",
               "equals": "other"
@@ -732,7 +1126,7 @@
           },
           {
             "type": "text",
-            "text": "Offline",
+            "text": "OFFLINE",
             "showWhen": {
               "field": "connection",
               "equals": "offline"
@@ -760,9 +1154,9 @@
       ],
       "layout": {
         "type": "text",
-        "text": "BT",
+        "text": "CTRL",
         "style": {
-          "foreground": "#8b95a5"
+          "foreground": "#737373"
         }
       }
     },
@@ -773,7 +1167,7 @@
       "format": "EEE MMM d \u00b7 h:mm a",
       "details": true,
       "style": {
-        "paddingLeading": 3,
+        "paddingLeading": 4,
         "paddingTrailing": 4
       }
     }

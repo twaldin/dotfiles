@@ -16,7 +16,8 @@ my dotfiles: raw nvim on native vim.pack, zsh, tmux, Ghostty, native macOS windo
 | `aerospace/` | inactive, reversible window-manager fallback |
 | `sketchybar/` | pinned SbarLua bar, static calendar status, supported status and control surfaces |
 | `omniwm/` | Niri-style scrolling macOS window manager (`init.luau` + `settings.luau`) |
-| `stablebar/` | flat Waybar-matched macOS top bar (`config.json`; right-click CPU/RAM opens `Stats.app` for fans) |
+| `stablebar/` | Void Ink (`#000000` OLED) Waybar-matched macOS top bar (`config.json` + `widgets/{sys-gpu-fan,fanctl}.py` for live CPU/RAM/GPU/temps + SMC fan presets + all-display Now Playing) |
+| `macos/` | clean-slate macOS defaults (`defaults.sh`: no desktop icons, Spotlight Cmd+Space off for OmniWM) |
 | `karabiner/` | Caps Lock → Hyper (`⌃⌥⌘`) / tap Esc + external keyboard Cmd/Opt swap |
 | `scripts/` | tmux-sessionizer, Ghostty base16 theme switcher, Claude statusline |
 | `zen/` | zen browser userChrome.css + mods export |
@@ -52,6 +53,7 @@ ln -s "$PWD/sketchybar"                  ~/.config/sketchybar
 ln -s "$PWD/omniwm"                      ~/.config/omniwm
 ln -s "$PWD/stablebar"                   ~/.config/stablebar
 ln -s "$PWD/karabiner"                   ~/.config/karabiner
+./macos/defaults.sh  # hides desktop icons + frees Cmd+Space for OmniWM launcher
 ln -s "$PWD/scripts"                     ~/scripts
 mkdir -p "$HOME/Library/LaunchAgents"
 ln -sfn "$PWD/yabai/launch-agents/com.asmvik.yabai.plist" "$HOME/Library/LaunchAgents/com.asmvik.yabai.plist"
@@ -86,6 +88,14 @@ The window-manager lifecycle fails closed. On first Home adoption, stop the old 
 Install SketchyBar dependencies with `sketchybar/install-deps.sh`, run `sketchybar/scripts/smoke-config.sh`, and reload only after both pass. See `sketchybar/OPERATIONS.md` for permissions, runtime checks, and rollback.
 
 terminal theme is Ghostty's `Hardcore` — nvim follows it automatically.
+
+## zero-to-restored macOS checklist
+
+Apps needed: `OmniWM`, `StableBar`, `Karabiner-Elements`, `Stats` (bundles `/Applications/Stats.app/Contents/Resources/smc` used by `stablebar/widgets/fanctl.py`), `Ghostty`, `Search.app`, `Superwhisper`, `KeePassXC`, `Slack`, `Discord`, `easl`, and font `JetBrainsMono Nerd Font`.
+
+1. Symlink `omniwm/`, `stablebar/`, `karabiner/`, `terminal/ghostty/`, `nvim/`, `zsh/`, `tmux/`, `scripts/` above (preserve host-specific `devices` in `~/.config/karabiner/karabiner.json` if external keyboards differ).
+2. Run `./macos/defaults.sh` (hides desktop icons + frees `Cmd+Space`).
+3. Grant Accessibility to `OmniWM` (System Settings → Privacy & Security → Accessibility) and ensure passwordless sudo drop-in is present if using StableBar SMC fan presets.
 
 ## CachyOS desktop
 

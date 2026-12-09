@@ -1,11 +1,10 @@
-@define-color bar #0e1014;
-@define-color rule #232832;
-@define-color popup #181c23;
-@define-color chip #222730;
-@define-color edge #363e4c;
-@define-color text #e8ecf2;
-@define-color muted #8b95a5;
-@define-color empty #5e6776;
+@define-color bar #000000;
+@define-color popup #0a0a0a;
+@define-color chip #171717;
+@define-color edge #2c2c2c;
+@define-color text #f2f2f2;
+@define-color muted #808080;
+@define-color empty #4a4a4a;
 @define-color red #f87171;
 
 * {
@@ -19,7 +18,7 @@
 window#waybar {
   background: @bar;
   color: @text;
-  border-bottom: 1px solid @rule;
+  border: none;
 }
 
 #workspaces {
@@ -30,7 +29,7 @@ window#waybar {
   background: none;
   color: @text;
   border: 1px solid transparent;
-  border-radius: 2px;
+  border-radius: 3px;
   margin: 3px 1px;
   padding: 0 6px;
 }
@@ -42,7 +41,7 @@ window#waybar {
 #workspaces button:hover,
 #workspaces button.active {
   background: @chip;
-  border-color: @edge;
+  border: 1px solid @edge;
   color: @text;
 }
 
@@ -56,12 +55,12 @@ window#waybar {
 #window, #custom-mpris, #cpu, #memory, #disk, #custom-gpu, #pulseaudio, #network,
 #bluetooth, #custom-notifications, #tray, #clock {
   padding: 0 7px;
+  border: none;
 }
 
 #window, #pulseaudio:not(.source), #network, #clock {
-  border-left: 1px solid @rule;
-  margin: 6px 0;
-  padding-left: 10px;
+  margin: 0 0 0 8px;
+  padding-left: 8px;
 }
 
 #window {
@@ -81,14 +80,14 @@ window#waybar.empty #window {
 #cpu:hover, #memory:hover, #disk:hover, #custom-gpu:hover, #pulseaudio:hover,
 #network:hover, #bluetooth:hover, #custom-notifications:hover, #custom-mpris:hover {
   background: @chip;
-  border-radius: 2px;
+  border-radius: 3px;
 }
 
 tooltip, menu {
   background: @popup;
   color: @text;
   border: 1px solid @edge;
-  border-radius: 2px;
+  border-radius: 4px;
 }
 
 tooltip label {
