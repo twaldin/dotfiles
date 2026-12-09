@@ -95,7 +95,7 @@ Apps needed: `OmniWM`, `StableBar`, `Karabiner-Elements`, `Stats` (bundles `/App
 
 1. Symlink `omniwm/`, `stablebar/`, `karabiner/`, `terminal/ghostty/`, `nvim/`, `zsh/`, `tmux/`, `scripts/` above (preserve host-specific `devices` in `~/.config/karabiner/karabiner.json` if external keyboards differ).
 2. Run `./macos/defaults.sh` (hides desktop icons + frees `Cmd+Space`).
-3. Grant Accessibility to `OmniWM` (System Settings → Privacy & Security → Accessibility). StableBar reads CPU/RAM/GPU/temps and fan RPM read-only without root; manual fan presets in `stablebar/widgets/fanctl.py` are optional and require a separately installed, root-owned SMC helper (never grant passwordless sudo to a user-writable `.app` bundle) or use `Stats.app`'s signed `SMAppService` helper directly.
+3. Grant Accessibility to `OmniWM` (System Settings → Privacy & Security → Accessibility). StableBar reads CPU/RAM/GPU/temps and fan RPM read-only without root. Clicking a manual fan preset in `stablebar/widgets/fanctl.py` invokes `/usr/local/libexec/fanctl-smc` only if it (and its parent directories) are root-owned and non-user-writable; otherwise it falls back to opening `Stats.app` for fan control.
 
 ## CachyOS desktop
 

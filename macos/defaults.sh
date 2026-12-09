@@ -20,9 +20,10 @@ if [ -x /System/Library/PrivateFrameworks/SystemAdministration.framework/Resourc
   /System/Library/PrivateFrameworks/SystemAdministration.framework/Resources/activateSettings -u || true
 fi
 
-# Verify through the active defaults domain (not just the raw plist file)
-if ! defaults read com.apple.symbolichotkeys AppleSymbolicHotKeys | awk '/64 =/,/\};/' | grep -q 'enabled = 0;'; then
-  echo "ERROR: active com.apple.symbolichotkeys domain did not report hotkey 64 disabled" >&2
+# Verify exact AppleSymbolicHotKeys.64.enabled value from the exported active preferences domain
+ENABLED=$(defaults export com.apple.symbolichotkeys - | plutil -extract AppleSymbolicHotKeys.64.enabled raw -)
+if [ "$ENABLED" != "false" ]; then
+  echo "ERROR: active com.apple.symbolichotkeys domain reported AppleSymbolicHotKeys.64.enabled=$ENABLED (expected false)" >&2
   exit 1
 fi
 
@@ -32,4 +33,4 @@ if [ -n "${FPID:-}" ]; then
   kill "$FPID"
 fi
 
-echo "Applied macOS defaults (CreateDesktop=false, StandardHideDesktopIcons=true, Spotlight Cmd+Space disabled in defaults). Note: if the current login session still intercepts Cmd+Space, log out and back in once for WindowServer to release it."
+echo "Applied macOS defaults (CreateDesktop=false, StandardHideDesktopIcons=true, AppleSymbolicHotKeys.64.enabled=false). Note: if the current login session still intercepts Cmd+Space, log out and back in once for WindowServer to release it."
