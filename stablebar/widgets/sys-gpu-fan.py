@@ -1,9 +1,8 @@
 #!/usr/bin/env python3
 """Unified Void Ink StableBar telemetry: CPU, RAM, Apple Silicon GPU, Temps & Fans."""
-import ctypes, json, os, re, shlex, struct, subprocess
+import ctypes, json, os, re, struct, subprocess
 
 SMC_BIN = "/Applications/Stats.app/Contents/Resources/smc"
-FANCTL = os.path.expanduser("~/.config/stablebar/widgets/fanctl.py")
 
 def get_cpu_mem_load():
     load = os.getloadavg()
@@ -131,7 +130,6 @@ def main():
     else:
         fan_bar = ""
 
-    quoted_fanctl = shlex.quote(FANCTL)
     out = {
         "text": f"CPU {cpu_pct}% RAM {mem_pct}% GPU {gpu_util}%",
         "fields": {
@@ -148,10 +146,6 @@ def main():
             "fanMode": fan_mode,
             "fanRpm": fan_rpm_str,
             "fanBar": fan_bar,
-            "cmdAuto": f"/usr/bin/python3 {quoted_fanctl} auto",
-            "cmdQuiet": f"/usr/bin/python3 {quoted_fanctl} quiet",
-            "cmdMed": f"/usr/bin/python3 {quoted_fanctl} med",
-            "cmdMax": f"/usr/bin/python3 {quoted_fanctl} max",
             "cmdStats": "open -b eu.exelban.Stats",
         },
         "values": {

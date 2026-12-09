@@ -654,56 +654,14 @@
               "children": [
                 {
                   "type": "text",
-                  "text": "Auto",
-                  "onClickField": "cmdAuto",
+                  "text": "Fan Control (Stats)",
+                  "onClickField": "cmdStats",
                   "style": {
                     "background": "#171717",
                     "borderColor": "#2c2c2c",
                     "borderWidth": 1,
                     "cornerRadius": 4,
-                    "paddingHorizontal": 9,
-                    "paddingVertical": 4,
-                    "foreground": "#f2f2f2"
-                  }
-                },
-                {
-                  "type": "text",
-                  "text": "Quiet",
-                  "onClickField": "cmdQuiet",
-                  "style": {
-                    "background": "#171717",
-                    "borderColor": "#2c2c2c",
-                    "borderWidth": 1,
-                    "cornerRadius": 4,
-                    "paddingHorizontal": 9,
-                    "paddingVertical": 4,
-                    "foreground": "#f2f2f2"
-                  }
-                },
-                {
-                  "type": "text",
-                  "text": "Med",
-                  "onClickField": "cmdMed",
-                  "style": {
-                    "background": "#171717",
-                    "borderColor": "#2c2c2c",
-                    "borderWidth": 1,
-                    "cornerRadius": 4,
-                    "paddingHorizontal": 9,
-                    "paddingVertical": 4,
-                    "foreground": "#f2f2f2"
-                  }
-                },
-                {
-                  "type": "text",
-                  "text": "Max",
-                  "onClickField": "cmdMax",
-                  "style": {
-                    "background": "#171717",
-                    "borderColor": "#2c2c2c",
-                    "borderWidth": 1,
-                    "cornerRadius": 4,
-                    "paddingHorizontal": 9,
+                    "paddingHorizontal": 10,
                     "paddingVertical": 4,
                     "foreground": "#f2f2f2"
                   }

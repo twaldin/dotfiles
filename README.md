@@ -16,7 +16,7 @@ my dotfiles: raw nvim on native vim.pack, zsh, tmux, Ghostty, native macOS windo
 | `aerospace/` | inactive, reversible window-manager fallback |
 | `sketchybar/` | pinned SbarLua bar, static calendar status, supported status and control surfaces |
 | `omniwm/` | Niri-style scrolling macOS window manager (`init.luau` + `settings.luau`) |
-| `stablebar/` | Void Ink (`#000000` OLED) Waybar-matched macOS top bar (`config.json` + `widgets/{sys-gpu-fan,fanctl}.py` for live CPU/RAM/GPU/temps + SMC fan presets + all-display Now Playing) |
+| `stablebar/` | Void Ink (`#000000` OLED) Waybar-matched macOS top bar (`config.json` + `widgets/sys-gpu-fan.py` for live read-only CPU/RAM/GPU/temps + fan RPM (button opens `Stats.app` for fan control) + all-display Now Playing) |
 | `macos/` | clean-slate macOS defaults (`defaults.sh`: no desktop icons, Spotlight Cmd+Space off for OmniWM) |
 | `karabiner/` | Caps Lock → Hyper (`⌃⌥⌘`) / tap Esc + external keyboard Cmd/Opt swap |
 | `scripts/` | tmux-sessionizer, Ghostty base16 theme switcher, Claude statusline |
@@ -95,7 +95,7 @@ Apps needed: `OmniWM`, `StableBar`, `Karabiner-Elements`, `Stats` (bundles `/App
 
 1. Symlink `omniwm/`, `stablebar/`, `karabiner/`, `terminal/ghostty/`, `nvim/`, `zsh/`, `tmux/`, `scripts/` above (preserve host-specific `devices` in `~/.config/karabiner/karabiner.json` if external keyboards differ).
 2. Run `./macos/defaults.sh` (hides desktop icons + frees `Cmd+Space`).
-3. Grant Accessibility to `OmniWM` (System Settings → Privacy & Security → Accessibility). StableBar reads CPU/RAM/GPU/temps and fan RPM read-only without root. Clicking a manual fan preset in `stablebar/widgets/fanctl.py` invokes `/usr/local/libexec/fanctl-smc` only if it (and its parent directories) are root-owned and non-user-writable; otherwise it falls back to opening `Stats.app` for fan control.
+3. Grant Accessibility to `OmniWM` (System Settings → Privacy & Security → Accessibility). StableBar reads CPU/RAM/GPU/temps and fan RPM read-only without root, and its System popup button opens `Stats.app` for fan control via Stats' signed helper.
 
 ## CachyOS desktop
 
