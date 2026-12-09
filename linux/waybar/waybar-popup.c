@@ -3,25 +3,31 @@
  *
  *   waybar-popup system|audio|network|bluetooth|media|calendar
  *
- * Only one popup runs at a time. The running instance writes "PID MODE" to
- * $XDG_RUNTIME_DIR/waybar-popup.pid; running the same mode again closes it and
- * a different mode replaces it. Esc, or a click anywhere below the bar, closes
- * it. Every command runs from an argv array through GSubprocess with a
- * deadline, so no device, SSID or track name ever reaches a shell.
+ * Only one popup runs at a time. The running instance listens on a per-user
+ * Unix socket, $XDG_RUNTIME_DIR/waybar-popup.sock; running the same mode again
+ * asks it to close and a different mode replaces it. No PID is stored or
+ * signalled. Esc, or a click anywhere below the bar, closes it. Every command
+ * runs from an argv array through GSubprocess with a deadline, so no device,
+ * SSID, password or track name ever reaches a shell or a process listing.
  *
  * Build: linux/waybar/build-popup.sh
  */
 #define _GNU_SOURCE
 #include <arpa/inet.h>
+#include <errno.h>
 #include <fcntl.h>
 #include <ifaddrs.h>
 #include <netinet/in.h>
+#include <poll.h>
 #include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/file.h>
+#include <sys/socket.h>
+#include <sys/stat.h>
 #include <sys/statvfs.h>
+#include <sys/un.h>
 #include <unistd.h>
 
 #include <glib-unix.h>
@@ -89,7 +95,9 @@ static const char CSS[] =
 
 static Mode mode;
 static GMainLoop *loop;
-static char *pid_path;
+static GCancellable *app_cancel; /* cancelled on shutdown so no D-Bus reply outlives the popup */
+static gboolean closing;
+static guint tick_src, delta_src;
 static char *audio_helper;
 static gboolean was_active;
 static void (*refresh_fn)(void);
@@ -102,78 +110,343 @@ static void refresh(void)
 
 static void popup_quit(void)
 {
+    closing = TRUE;
     if (loop)
         g_main_loop_quit(loop);
 }
 
-/* ---------- single instance ---------- */
+/* ---------- single instance: per-user control socket ---------- */
 
-/* True when pid is a running (not zombie) waybar-popup. */
-static gboolean is_live_popup(int pid)
+/* The running popup listens on $XDG_RUNTIME_DIR/waybar-popup.sock. A second invocation connects, sends the mode it
+ * was asked for and reads which one is showing: the same mode means "toggle closed"; anything else means the old
+ * popup quits and this one takes over once the old connection closes. Only same-user peers are served. */
+
+#define CTL_REPLY_MS 5000
+#define CTL_HANDOVER_MS 3000
+
+typedef enum { TAKE_SHOW, TAKE_TOGGLED, TAKE_FAIL } Take;
+typedef enum { CTL_SAME, CTL_GONE, CTL_STUCK } CtlResult;
+
+typedef struct {
+    int fd;
+    guint src, timer;
+    char buf[32];
+    size_t len;
+} Ctl;
+
+static char *sock_path;
+static int listen_fd = -1;
+static guint listen_src;
+static dev_t sock_dev;
+static ino_t sock_ino;
+static GSList *ctl_conns; /* peers we answered; the kernel closes them when this process exits */
+
+static gboolean owned_by_me(const struct stat *st)
 {
-    char path[64], *stat = NULL;
-    gboolean live = FALSE;
+    return st->st_uid == getuid();
+}
 
-    snprintf(path, sizeof path, "/proc/%d/stat", pid);
-    if (!g_file_get_contents(path, &stat, NULL, NULL))
+static gboolean peer_is_me(int fd)
+{
+    struct ucred cred;
+    socklen_t len = sizeof cred;
+
+    return getsockopt(fd, SOL_SOCKET, SO_PEERCRED, &cred, &len) == 0 && cred.uid == getuid();
+}
+
+/* $XDG_RUNTIME_DIR, but only a real directory (not a symlink) that this user owns and nobody else can write. */
+static char *runtime_dir(void)
+{
+    const char *dir = g_getenv("XDG_RUNTIME_DIR");
+    struct stat st;
+
+    if (!dir || !g_path_is_absolute(dir) || lstat(dir, &st) != 0 || !S_ISDIR(st.st_mode) || !owned_by_me(&st) ||
+        (st.st_mode & (S_IWGRP | S_IWOTH)))
+        return NULL;
+    return g_strdup(dir);
+}
+
+static gboolean ctl_addr(struct sockaddr_un *addr, const char *path)
+{
+    memset(addr, 0, sizeof *addr);
+    addr->sun_family = AF_UNIX;
+    if (strlen(path) >= sizeof addr->sun_path)
         return FALSE;
-    const char *lp = strchr(stat, '('), *rp = strrchr(stat, ')');
-    if (lp && rp && rp[1] == ' ' && rp[2] != 'Z' && rp[2] != 'X')
-        live = (size_t)(rp - lp - 1) == strlen("waybar-popup") && strncmp(lp + 1, "waybar-popup", 12) == 0;
-    g_free(stat);
-    return live;
+    g_strlcpy(addr->sun_path, path, sizeof addr->sun_path);
+    return TRUE;
 }
 
-/* Closes any running popup. Returns FALSE when that popup showed our mode (a toggle-close). */
-static gboolean instance_take(void)
+static void ctl_free(Ctl *c)
 {
-    char *lock_path = g_build_filename(g_get_user_runtime_dir(), "waybar-popup.lock", NULL);
-    int lock = open(lock_path, O_RDWR | O_CREAT | O_CLOEXEC, 0600);
-    gboolean show = TRUE;
-    char *text = NULL;
-
-    g_free(lock_path);
-    if (lock >= 0)
-        flock(lock, LOCK_EX);
-    if (g_file_get_contents(pid_path, &text, NULL, NULL)) {
-        int pid = 0;
-        char old_mode[16] = "";
-        if (sscanf(text, "%d %15s", &pid, old_mode) >= 1 && pid > 0 && pid != getpid() && is_live_popup(pid)) {
-            kill(pid, SIGTERM);
-            for (int i = 0; i < 100 && is_live_popup(pid); i++)
-                g_usleep(10000);
-            if (is_live_popup(pid)) {
-                kill(pid, SIGKILL);
-                for (int i = 0; i < 50 && is_live_popup(pid); i++)
-                    g_usleep(10000);
-            }
-            show = strcmp(old_mode, mode_names[mode]) != 0;
-        }
-        g_free(text);
-    }
-    if (show) {
-        char *line = g_strdup_printf("%d %s\n", getpid(), mode_names[mode]);
-        g_file_set_contents(pid_path, line, -1, NULL);
-        g_free(line);
-    } else {
-        unlink(pid_path);
-    }
-    if (lock >= 0)
-        close(lock);
-    return show;
+    if (c->src)
+        g_source_remove(c->src);
+    if (c->timer)
+        g_source_remove(c->timer);
+    close(c->fd);
+    ctl_conns = g_slist_remove(ctl_conns, c);
+    g_free(c);
 }
 
+static gboolean ctl_expire(gpointer p)
+{
+    Ctl *c = p;
+    c->timer = 0;
+    ctl_free(c);
+    return G_SOURCE_REMOVE;
+}
+
+/* Reads one request line (the wanted mode), answers with the mode on screen and starts shutting down. */
+static gboolean ctl_read(gint fd, GIOCondition cond, gpointer p)
+{
+    Ctl *c = p;
+    ssize_t n = read(fd, c->buf + c->len, sizeof c->buf - 1 - c->len);
+    char *nl;
+    char reply[32];
+    gboolean known = FALSE;
+
+    (void)cond;
+    if (n > 0)
+        c->len += (size_t)n;
+    else if (n == 0 || (errno != EAGAIN && errno != EINTR)) {
+        c->src = 0;
+        ctl_free(c);
+        return G_SOURCE_REMOVE;
+    }
+    nl = memchr(c->buf, '\n', c->len);
+    if (!nl && c->len < sizeof c->buf - 1)
+        return G_SOURCE_CONTINUE;
+    if (nl) {
+        *nl = '\0';
+        for (int i = 0; i < MODE_COUNT; i++)
+            known |= strcmp(c->buf, mode_names[i]) == 0;
+    }
+    if (!known) {
+        c->src = 0;
+        ctl_free(c);
+        return G_SOURCE_REMOVE;
+    }
+    snprintf(reply, sizeof reply, "%s\n", closing ? "closing" : mode_names[mode]);
+    if (send(fd, reply, strlen(reply), MSG_NOSIGNAL) < 0) {
+        c->src = 0;
+        ctl_free(c);
+        return G_SOURCE_REMOVE;
+    }
+    c->src = 0;
+    if (c->timer) {
+        g_source_remove(c->timer);
+        c->timer = 0;
+    }
+    popup_quit();
+    return G_SOURCE_REMOVE; /* the fd stays open so the peer sees EOF only when this process is gone */
+}
+
+static gboolean ctl_accept(gint fd, GIOCondition cond, gpointer d)
+{
+    int conn = accept4(fd, NULL, NULL, SOCK_CLOEXEC | SOCK_NONBLOCK);
+    Ctl *c;
+
+    (void)cond;
+    (void)d;
+    if (conn < 0)
+        return G_SOURCE_CONTINUE;
+    if (!peer_is_me(conn)) {
+        close(conn);
+        return G_SOURCE_CONTINUE;
+    }
+    c = g_new0(Ctl, 1);
+    c->fd = conn;
+    c->src = g_unix_fd_add(conn, G_IO_IN | G_IO_HUP | G_IO_ERR, ctl_read, c);
+    c->timer = g_timeout_add_seconds(2, ctl_expire, c); /* a peer that never sends its request is dropped */
+    ctl_conns = g_slist_prepend(ctl_conns, c);
+    return G_SOURCE_CONTINUE;
+}
+
+static gboolean ctl_listen(const struct sockaddr_un *addr)
+{
+    int fd = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC | SOCK_NONBLOCK, 0);
+    mode_t old_umask;
+    struct stat st;
+    int err;
+
+    if (fd < 0)
+        return FALSE;
+    old_umask = umask(0177);
+    if (bind(fd, (const struct sockaddr *)addr, sizeof *addr) != 0 || listen(fd, 8) != 0) {
+        err = errno;
+        umask(old_umask);
+        close(fd);
+        errno = err;
+        return FALSE;
+    }
+    umask(old_umask);
+    if (lstat(sock_path, &st) != 0 || !S_ISSOCK(st.st_mode) || !owned_by_me(&st)) {
+        close(fd);
+        errno = EIO;
+        return FALSE;
+    }
+    listen_fd = fd;
+    sock_dev = st.st_dev;
+    sock_ino = st.st_ino;
+    listen_src = g_unix_fd_add(fd, G_IO_IN, ctl_accept, NULL);
+    return TRUE;
+}
+
+/* Waits until fd is readable or the monotonic deadline (µs) passes. */
+static gboolean ctl_readable(int fd, gint64 deadline)
+{
+    for (;;) {
+        gint64 left = (deadline - g_get_monotonic_time() + 999) / 1000;
+        struct pollfd pfd = {.fd = fd, .events = POLLIN};
+        int r;
+
+        if (left <= 0)
+            return FALSE;
+        r = poll(&pfd, 1, (int)left);
+        if (r > 0)
+            return TRUE;
+        if (r < 0 && errno != EINTR)
+            return FALSE;
+    }
+}
+
+/* Asks the popup behind fd to close. CTL_SAME: it was showing our mode. CTL_GONE: it showed another mode (or was
+ * already closing) and its end is now closed. CTL_STUCK: it neither answered nor exited in time. */
+static CtlResult ctl_exchange(int fd)
+{
+    char req[32], reply[32] = "";
+    size_t len = 0;
+    char *nl;
+    gint64 deadline = g_get_monotonic_time() + (gint64)CTL_REPLY_MS * 1000;
+    int n = snprintf(req, sizeof req, "%s\n", mode_names[mode]);
+
+    if (send(fd, req, (size_t)n, MSG_NOSIGNAL) != n)
+        return errno == EPIPE || errno == ECONNRESET ? CTL_GONE : CTL_STUCK;
+    while (!memchr(reply, '\n', len) && len < sizeof reply - 1) {
+        ssize_t r;
+        if (!ctl_readable(fd, deadline))
+            return CTL_STUCK;
+        r = read(fd, reply + len, sizeof reply - 1 - len);
+        if (r == 0)
+            return CTL_GONE;
+        if (r < 0 && errno != EAGAIN && errno != EINTR)
+            return CTL_GONE;
+        if (r > 0)
+            len += (size_t)r;
+    }
+    reply[len] = '\0';
+    nl = strchr(reply, '\n');
+    if (nl)
+        *nl = '\0';
+    if (strcmp(reply, mode_names[mode]) == 0)
+        return CTL_SAME;
+
+    deadline = g_get_monotonic_time() + (gint64)CTL_HANDOVER_MS * 1000;
+    for (;;) {
+        char sink[32];
+        ssize_t r;
+        if (!ctl_readable(fd, deadline))
+            return CTL_STUCK;
+        r = read(fd, sink, sizeof sink);
+        if (r == 0 || (r < 0 && errno != EAGAIN && errno != EINTR))
+            return CTL_GONE;
+    }
+}
+
+/* Runs with the instance lock held. */
+static Take take_locked(void)
+{
+    struct sockaddr_un addr;
+
+    if (!ctl_addr(&addr, sock_path)) {
+        fprintf(stderr, "waybar-popup: control socket path is too long\n");
+        return TAKE_FAIL;
+    }
+    for (int attempt = 0; attempt < 10; attempt++) {
+        int fd = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC | SOCK_NONBLOCK, 0), err;
+
+        if (fd < 0)
+            return TAKE_FAIL;
+        if (connect(fd, (const struct sockaddr *)&addr, sizeof addr) == 0) {
+            CtlResult r = peer_is_me(fd) ? ctl_exchange(fd) : CTL_STUCK;
+            close(fd);
+            if (r == CTL_SAME)
+                return TAKE_TOGGLED;
+            if (r == CTL_STUCK) {
+                fprintf(stderr, "waybar-popup: the running popup did not answer\n");
+                return TAKE_FAIL;
+            }
+            continue; /* it is gone: bind the socket for this mode */
+        }
+        err = errno;
+        close(fd);
+        if (err == EAGAIN) {
+            g_usleep(50000);
+            continue;
+        }
+        if (err == ECONNREFUSED) { /* nobody listens: remove the socket a crashed popup left behind */
+            struct stat st;
+            if (lstat(sock_path, &st) != 0 || !S_ISSOCK(st.st_mode) || !owned_by_me(&st))
+                return TAKE_FAIL;
+            unlink(sock_path);
+        } else if (err != ENOENT) {
+            return TAKE_FAIL;
+        }
+        if (ctl_listen(&addr))
+            return TAKE_SHOW;
+        if (errno != EADDRINUSE)
+            return TAKE_FAIL;
+    }
+    return TAKE_FAIL;
+}
+
+static Take instance_take(void)
+{
+    char *dir = runtime_dir(), *lock_path;
+    struct stat st;
+    Take result;
+    int lock;
+
+    if (!dir) {
+        fprintf(stderr, "waybar-popup: XDG_RUNTIME_DIR must be a directory you own\n");
+        return TAKE_FAIL;
+    }
+    sock_path = g_build_filename(dir, "waybar-popup.sock", NULL);
+    lock_path = g_build_filename(dir, "waybar-popup.lock", NULL);
+    g_free(dir);
+    /* The lock only serialises start-up so two new popups cannot both replace a stale socket. */
+    lock = open(lock_path, O_RDWR | O_CREAT | O_CLOEXEC | O_NOFOLLOW, 0600);
+    g_free(lock_path);
+    if (lock < 0 || fstat(lock, &st) != 0 || !S_ISREG(st.st_mode) || !owned_by_me(&st) || flock(lock, LOCK_EX) != 0) {
+        perror("waybar-popup: instance lock");
+        if (lock >= 0)
+            close(lock);
+        return TAKE_FAIL;
+    }
+    result = take_locked();
+    close(lock);
+    return result;
+}
+
+/* Stops listening and removes the socket, but only if it is still the one we created. */
 static void instance_release(void)
 {
-    char *text = NULL;
-    int pid = 0;
+    struct stat st;
 
-    if (g_file_get_contents(pid_path, &text, NULL, NULL) && sscanf(text, "%d", &pid) == 1 && pid == getpid())
-        unlink(pid_path);
-    g_free(text);
+    if (listen_src) {
+        g_source_remove(listen_src);
+        listen_src = 0;
+    }
+    if (listen_fd < 0)
+        return;
+    if (lstat(sock_path, &st) == 0 && S_ISSOCK(st.st_mode) && st.st_dev == sock_dev && st.st_ino == sock_ino)
+        unlink(sock_path);
+    close(listen_fd);
+    listen_fd = -1;
 }
 
 /* ---------- bounded async subprocesses ---------- */
+
+#define RUN_MAX_OUT (64 * 1024)
 
 typedef void (*RunDone)(char *out, gpointer data); /* out is NULL when the command failed */
 
@@ -181,8 +454,13 @@ typedef struct {
     RunDone done;
     gpointer data;
     GSubprocess *proc;
+    GInputStream *in; /* stdout pipe, owned by proc; NULL when the output is discarded */
+    GString *out;
     guint timer;
+    gboolean failed;
 } Run;
+
+static GHashTable *runs; /* every in-flight Run; runs_kill() reaps them on shutdown */
 
 static gboolean run_expired(gpointer p)
 {
@@ -192,40 +470,130 @@ static gboolean run_expired(gpointer p)
     return G_SOURCE_REMOVE;
 }
 
-static void run_finished(GObject *src, GAsyncResult *res, gpointer p)
+static void run_exited(GObject *src, GAsyncResult *res, gpointer p)
 {
     Run *run = p;
     char *out = NULL;
-    gboolean ok = g_subprocess_communicate_utf8_finish(G_SUBPROCESS(src), res, &out, NULL, NULL) &&
-                  g_subprocess_get_successful(run->proc);
 
+    if (!g_subprocess_wait_finish(G_SUBPROCESS(src), res, NULL))
+        run->failed = TRUE;
     if (run->timer)
         g_source_remove(run->timer);
-    if (run->done)
-        run->done(ok ? (out ? out : (char *)"") : NULL, run->data);
-    g_free(out);
+    g_hash_table_remove(runs, run);
+    if (run->done) {
+        if (!run->failed && g_subprocess_get_successful(run->proc))
+            out = g_utf8_make_valid(run->out->str, (gssize)run->out->len);
+        run->done(out, run->data);
+        g_free(out);
+    }
+    if (run->out)
+        g_string_free(run->out, TRUE);
     g_object_unref(run->proc);
     g_free(run);
 }
 
-/* Runs argv without a shell; kills it after timeout_ms. done may be NULL. */
-static void run_argv(const char *const *argv, guint timeout_ms, RunDone done, gpointer data)
-{
-    GSubprocessFlags flags = G_SUBPROCESS_FLAGS_STDERR_SILENCE |
-                             (done ? G_SUBPROCESS_FLAGS_STDOUT_PIPE : G_SUBPROCESS_FLAGS_STDOUT_SILENCE);
-    GSubprocess *proc = g_subprocess_newv(argv, flags, NULL);
+static void run_read(Run *run);
 
+static void run_chunk(GObject *src, GAsyncResult *res, gpointer p)
+{
+    Run *run = p;
+    GBytes *bytes = g_input_stream_read_bytes_finish(G_INPUT_STREAM(src), res, NULL);
+    gsize n = 0;
+
+    if (!bytes) {
+        run->failed = TRUE;
+    } else {
+        n = g_bytes_get_size(bytes);
+        g_string_append_len(run->out, g_bytes_get_data(bytes, NULL), (gssize)n);
+        g_bytes_unref(bytes);
+        if (run->out->len > RUN_MAX_OUT) { /* runaway output: give up on the command */
+            run->failed = TRUE;
+            g_subprocess_force_exit(run->proc);
+        }
+    }
+    if (n && !run->failed)
+        run_read(run);
+    else
+        g_subprocess_wait_async(run->proc, NULL, run_exited, run);
+}
+
+static void run_read(Run *run)
+{
+    g_input_stream_read_bytes_async(run->in, 4096, G_PRIORITY_DEFAULT, NULL, run_chunk, run);
+}
+
+static void run_start(const char *const *argv, guint timeout_ms, RunDone done, gpointer data, gboolean c_locale)
+{
+    GSubprocessLauncher *launcher = g_subprocess_launcher_new(
+        G_SUBPROCESS_FLAGS_STDERR_SILENCE | (done ? G_SUBPROCESS_FLAGS_STDOUT_PIPE : G_SUBPROCESS_FLAGS_STDOUT_SILENCE));
+    GSubprocess *proc;
+    Run *run;
+
+    if (c_locale)
+        g_subprocess_launcher_setenv(launcher, "LC_ALL", "C", TRUE);
+    proc = g_subprocess_launcher_spawnv(launcher, argv, NULL);
+    g_object_unref(launcher);
     if (!proc) {
         if (done)
             done(NULL, data);
         return;
     }
-    Run *run = g_new0(Run, 1);
+    if (!runs)
+        runs = g_hash_table_new(NULL, NULL);
+    run = g_new0(Run, 1);
     run->done = done;
     run->data = data;
     run->proc = proc;
+    g_hash_table_add(runs, run);
     run->timer = g_timeout_add(timeout_ms, run_expired, run);
-    g_subprocess_communicate_utf8_async(proc, NULL, NULL, run_finished, run);
+    if (done) {
+        run->in = g_subprocess_get_stdout_pipe(proc);
+        run->out = g_string_new(NULL);
+        run_read(run);
+    } else {
+        g_subprocess_wait_async(proc, NULL, run_exited, run);
+    }
+}
+
+/* Runs argv without a shell; kills it after timeout_ms and caps its output at 64 KiB. done may be NULL. */
+static void run_argv(const char *const *argv, guint timeout_ms, RunDone done, gpointer data)
+{
+    run_start(argv, timeout_ms, done, data, FALSE);
+}
+
+/* Same with LC_ALL=C, for tools whose output or event lines we parse (nmcli, the pactl-backed audio helper). */
+static void run_c(const char *const *argv, guint timeout_ms, RunDone done, gpointer data)
+{
+    run_start(argv, timeout_ms, done, data, TRUE);
+}
+
+/* Starts argv fully detached from the popup: it is not tracked, so closing the popup never kills it. */
+static void run_detached(const char *const *argv)
+{
+    GSubprocess *proc = g_subprocess_newv(
+        argv, G_SUBPROCESS_FLAGS_STDOUT_SILENCE | G_SUBPROCESS_FLAGS_STDERR_SILENCE, NULL);
+
+    if (proc)
+        g_object_unref(proc);
+}
+
+/* Force-terminates every helper still running so none outlives the popup. */
+static void runs_kill(void)
+{
+    GHashTableIter it;
+    gpointer key;
+
+    if (!runs)
+        return;
+    g_hash_table_iter_init(&it, runs);
+    while (g_hash_table_iter_next(&it, &key, NULL)) {
+        Run *run = key;
+        if (run->timer) {
+            g_source_remove(run->timer);
+            run->timer = 0;
+        }
+        g_subprocess_force_exit(run->proc);
+    }
 }
 
 static void after_action(char *out, gpointer data)
@@ -664,7 +1032,7 @@ static void open_fan_control(GtkButton *b, gpointer data)
     (void)b;
     (void)data;
     static const char *const argv[] = {"setsid", "-f", "chromium", "--app=" FAN_CONTROL_URL, NULL};
-    run_argv(argv, 5000, NULL, NULL);
+    run_detached(argv);
     popup_quit();
 }
 
@@ -880,7 +1248,7 @@ static void audio_refresh(void)
         return;
     audio_busy = TRUE;
     const char *argv[] = {audio_helper, "--popup", NULL};
-    run_argv(argv, 4000, audio_done, NULL);
+    run_c(argv, 4000, audio_done, NULL);
 }
 
 static void build_audio(GtkWidget *card)
@@ -895,20 +1263,42 @@ static void build_audio(GtkWidget *card)
 /* ---------- network ---------- */
 
 typedef struct {
-    char *ssid;
+    char *ssid, *security, *uuid; /* uuid: the saved NetworkManager profile for this SSID, if any */
     int signal;
-    gboolean in_use, secure, saved;
+    gboolean in_use, secure;
 } Wifi;
+
+typedef struct {
+    char *uuid;
+    guint64 used; /* profile timestamp: the most recently used profile wins when several share an SSID */
+} Saved;
+
+typedef struct {
+    int remaining;
+    gboolean ok;
+    GHashTable *found; /* stored SSID -> Saved */
+} SavedQuery;
+
+typedef struct {
+    char *ssid, *security, *conn_path, *active_path;
+    GVariant *psk; /* the password; zeroed as soon as NetworkManager has it */
+    gint64 deadline;
+    guint timer;
+    gboolean polling, with_password;
+} Join;
 
 static struct {
     GtkWidget *state, *wifi_box, *radio, *networks_label, *list, *pw_box, *pw_label, *pw_entry, *pw_join, *pw_error;
     Row conn, iface, ip, rate;
-    char *dev_out, *radio_out, *list_out, *conn_out;
+    char *dev_out, *radio_out, *list_out;
+    GDBusConnection *bus;
+    GHashTable *saved; /* stored SSID -> Saved */
+    Join *join;
     int pending;
-    char *rate_iface, *wifi_iface, *sig, *busy_ssid, *pw_ssid;
+    char *rate_iface, *wifi_iface, *sig, *busy_ssid, *pw_ssid, *pw_security;
     guint64 rx, tx;
     gint64 rate_t;
-    gboolean syncing;
+    gboolean syncing, bus_ready;
 } net;
 
 static char *iface_ipv4(const char *iface)
@@ -983,53 +1373,290 @@ static GtkWidget *bars_new(int bars)
     return l;
 }
 
-static void net_connect_done(char *out, gpointer data)
-{
-    gboolean with_password = GPOINTER_TO_INT(data);
+#define NM_BUS "org.freedesktop.NetworkManager"
+#define NM_PATH "/org/freedesktop/NetworkManager"
+#define NM_SETTINGS_PATH NM_PATH "/Settings"
+#define NM_CONN_IFACE NM_BUS ".Settings.Connection"
+#define NM_ACTIVE_IFACE NM_BUS ".Connection.Active"
 
+static void net_step(void);
+
+static void net_connect_finish(gboolean ok, gboolean with_password)
+{
     g_clear_pointer(&net.busy_ssid, g_free);
     if (with_password) {
         gtk_widget_set_sensitive(net.pw_box, TRUE);
-        if (out) {
+        if (ok) {
             g_clear_pointer(&net.pw_ssid, g_free);
+            g_clear_pointer(&net.pw_security, g_free);
             gtk_widget_set_visible(net.pw_box, FALSE);
         } else {
             set_optional(net.pw_error, "Could not join. Check the password.");
+            gtk_widget_grab_focus(net.pw_entry);
         }
     }
     g_clear_pointer(&net.sig, g_free); /* rebuild the list without the busy marker */
     refresh();
 }
 
-static void net_connect(const char *ssid, const char *password)
+static void net_connect_done(char *out, gpointer data)
+{
+    net_connect_finish(out != NULL, GPOINTER_TO_INT(data));
+}
+
+static void net_busy(const char *ssid)
 {
     g_free(net.busy_ssid);
     net.busy_ssid = g_strdup(ssid);
     g_clear_pointer(&net.sig, g_free);
-    if (password) {
-        const char *argv[] = {"nmcli", "--wait", "20", "device", "wifi", "connect", ssid, "password", password, NULL};
-        run_argv(argv, 25000, net_connect_done, GINT_TO_POINTER(TRUE));
-    } else {
-        const char *argv[] = {"nmcli", "--wait", "20", "device", "wifi", "connect", ssid, NULL};
-        run_argv(argv, 25000, net_connect_done, GINT_TO_POINTER(FALSE));
-    }
+}
+
+/* Activates a saved profile by UUID, whatever it is called. */
+static void net_activate(const char *ssid, const char *uuid)
+{
+    const char *argv[] = {"nmcli", "--wait", "20", "connection", "up", "uuid", uuid,
+                          net.wifi_iface ? "ifname" : NULL, net.wifi_iface, NULL};
+
+    net_busy(ssid);
+    run_c(argv, 25000, net_connect_done, GINT_TO_POINTER(FALSE));
     refresh();
+}
+
+/* ---- joining an unsaved network over NetworkManager's D-Bus API, so a password never appears in argv ---- */
+
+static void secret_wipe(GVariant *v)
+{
+    if (v) {
+        const char *s = g_variant_get_string(v, NULL);
+        explicit_bzero((char *)s, strlen(s));
+    }
+}
+
+static void join_wipe(Join *j)
+{
+    secret_wipe(j->psk);
+    g_clear_pointer(&j->psk, g_variant_unref);
+}
+
+static void join_free(Join *j)
+{
+    if (j->timer)
+        g_source_remove(j->timer);
+    join_wipe(j);
+    if (net.join == j)
+        net.join = NULL;
+    g_free(j->ssid);
+    g_free(j->security);
+    g_free(j->conn_path);
+    g_free(j->active_path);
+    g_free(j);
+}
+
+static void join_settle(Join *j, gboolean ok)
+{
+    gboolean with_password = j->with_password;
+
+    if (!ok && j->conn_path) /* drop the half-made profile, as nmcli does */
+        g_dbus_connection_call(net.bus, NM_BUS, j->conn_path, NM_CONN_IFACE, "Delete", NULL, NULL,
+                               G_DBUS_CALL_FLAGS_NONE, 3000, NULL, NULL, NULL);
+    join_free(j);
+    net_connect_finish(ok, with_password);
+}
+
+static void join_error(Join *j, GError *err)
+{
+    gboolean cancelled = g_error_matches(err, G_IO_ERROR, G_IO_ERROR_CANCELLED);
+
+    g_error_free(err);
+    join_wipe(j);
+    if (cancelled)
+        join_free(j);
+    else
+        join_settle(j, FALSE);
+}
+
+static const char *join_key_mgmt(const char *security)
+{
+    char **words = g_strsplit(security ? security : "", " ", -1);
+    gboolean wep = FALSE, wpa3 = FALSE, wpa12 = FALSE;
+
+    for (char **w = words; *w; w++) {
+        wep |= !strcmp(*w, "WEP");
+        wpa3 |= !strcmp(*w, "WPA3");
+        wpa12 |= !strcmp(*w, "WPA") || !strcmp(*w, "WPA1") || !strcmp(*w, "WPA2");
+    }
+    g_strfreev(words);
+    return wep && !wpa12 && !wpa3 ? "none" : wpa3 && !wpa12 ? "sae" : "wpa-psk";
+}
+
+static GVariant *join_settings(const Join *j)
+{
+    GVariantBuilder top, conn, wifi, sec;
+
+    g_variant_builder_init(&conn, G_VARIANT_TYPE_VARDICT);
+    g_variant_builder_add(&conn, "{sv}", "id", g_variant_new_string(j->ssid));
+    g_variant_builder_add(&conn, "{sv}", "type", g_variant_new_string("802-11-wireless"));
+    g_variant_builder_init(&wifi, G_VARIANT_TYPE_VARDICT);
+    g_variant_builder_add(&wifi, "{sv}", "ssid",
+                          g_variant_new_fixed_array(G_VARIANT_TYPE_BYTE, j->ssid, strlen(j->ssid), 1));
+    if (j->psk)
+        g_variant_builder_add(&wifi, "{sv}", "security", g_variant_new_string("802-11-wireless-security"));
+    g_variant_builder_init(&top, G_VARIANT_TYPE("a{sa{sv}}"));
+    g_variant_builder_add(&top, "{sa{sv}}", "connection", &conn);
+    g_variant_builder_add(&top, "{sa{sv}}", "802-11-wireless", &wifi);
+    if (j->psk) {
+        const char *key_mgmt = join_key_mgmt(j->security);
+        g_variant_builder_init(&sec, G_VARIANT_TYPE_VARDICT);
+        g_variant_builder_add(&sec, "{sv}", "key-mgmt", g_variant_new_string(key_mgmt));
+        g_variant_builder_add(&sec, "{sv}", strcmp(key_mgmt, "none") ? "psk" : "wep-key0", j->psk);
+        g_variant_builder_add(&top, "{sa{sv}}", "802-11-wireless-security", &sec);
+    }
+    return g_variant_builder_end(&top);
+}
+
+/* Polls the new active connection until it is up (or gone / out of time). */
+static void join_state(GObject *src, GAsyncResult *res, gpointer p)
+{
+    Join *j = p;
+    GError *err = NULL;
+    GVariant *r = g_dbus_connection_call_finish(G_DBUS_CONNECTION(src), res, &err), *v = NULL;
+    guint32 state = 0;
+
+    j->polling = FALSE;
+    if (!r) {
+        gboolean cancelled = g_error_matches(err, G_IO_ERROR, G_IO_ERROR_CANCELLED);
+        g_error_free(err); /* any other error: the active connection is gone, so activation failed */
+        if (cancelled)
+            join_free(j);
+        else
+            join_settle(j, FALSE);
+        return;
+    }
+    g_variant_get(r, "(v)", &v);
+    if (g_variant_is_of_type(v, G_VARIANT_TYPE_UINT32))
+        state = g_variant_get_uint32(v);
+    g_variant_unref(v);
+    g_variant_unref(r);
+    if (state == 2) /* NM_ACTIVE_CONNECTION_STATE_ACTIVATED */
+        join_settle(j, TRUE);
+    else if (state == 4 || g_get_monotonic_time() > j->deadline) /* ...DEACTIVATED, or too slow */
+        join_settle(j, FALSE);
+}
+
+static gboolean join_poll(gpointer p)
+{
+    Join *j = p;
+
+    if (!j->polling) {
+        j->polling = TRUE;
+        g_dbus_connection_call(net.bus, NM_BUS, j->active_path, "org.freedesktop.DBus.Properties", "Get",
+                               g_variant_new("(ss)", NM_ACTIVE_IFACE, "State"), G_VARIANT_TYPE("(v)"),
+                               G_DBUS_CALL_FLAGS_NONE, 5000, app_cancel, join_state, j);
+    }
+    return G_SOURCE_CONTINUE;
+}
+
+static void join_added(GObject *src, GAsyncResult *res, gpointer p)
+{
+    Join *j = p;
+    GError *err = NULL;
+    GVariant *r = g_dbus_connection_call_finish(G_DBUS_CONNECTION(src), res, &err);
+    const char *conn, *active;
+
+    if (!r) {
+        join_error(j, err);
+        return;
+    }
+    join_wipe(j); /* NetworkManager has the password now */
+    g_variant_get(r, "(&o&o)", &conn, &active);
+    j->conn_path = g_strdup(conn);
+    j->active_path = g_strdup(active);
+    g_variant_unref(r);
+    j->deadline = g_get_monotonic_time() + 25 * G_TIME_SPAN_SECOND;
+    j->timer = g_timeout_add(500, join_poll, j);
+}
+
+static void join_device(GObject *src, GAsyncResult *res, gpointer p)
+{
+    Join *j = p;
+    GError *err = NULL;
+    GVariant *r = g_dbus_connection_call_finish(G_DBUS_CONNECTION(src), res, &err);
+    const char *device;
+
+    if (!r) {
+        join_error(j, err);
+        return;
+    }
+    g_variant_get(r, "(&o)", &device);
+    g_dbus_connection_call(net.bus, NM_BUS, NM_PATH, NM_BUS, "AddAndActivateConnection",
+                           g_variant_new("(@a{sa{sv}}oo)", join_settings(j), device, "/"), G_VARIANT_TYPE("(oo)"),
+                           G_DBUS_CALL_FLAGS_NONE, 20000, app_cancel, join_added, j);
+    g_variant_unref(r);
+}
+
+/* password (owned) is NULL for an open network. Its buffer is zeroed once NetworkManager has it. */
+static void net_join(const char *ssid, const char *security, char *password)
+{
+    gboolean with_password = password != NULL;
+    Join *j;
+
+    if (net.join || !net.bus || !net.wifi_iface) {
+        if (password) {
+            explicit_bzero(password, strlen(password));
+            g_free(password);
+        }
+        if (!net.join)
+            net_connect_finish(FALSE, with_password);
+        return;
+    }
+    j = g_new0(Join, 1);
+    j->ssid = g_strdup(ssid);
+    j->security = g_strdup(security);
+    j->with_password = with_password;
+    if (password)
+        j->psk = g_variant_ref_sink(g_variant_new_take_string(password));
+    net.join = j;
+    net_busy(ssid);
+    g_dbus_connection_call(net.bus, NM_BUS, NM_PATH, NM_BUS, "GetDeviceByIpIface",
+                           g_variant_new("(s)", net.wifi_iface), G_VARIANT_TYPE("(o)"), G_DBUS_CALL_FLAGS_NONE, 5000,
+                           app_cancel, join_device, j);
+    refresh();
+}
+
+/* Clears the password field and any password still held by an unsent join. */
+static void net_shutdown(void)
+{
+    if (net.pw_entry)
+        gtk_editable_set_text(GTK_EDITABLE(net.pw_entry), "");
+    if (net.join) {
+        join_wipe(net.join);
+        if (net.join->timer) {
+            g_source_remove(net.join->timer);
+            net.join->timer = 0;
+        }
+    }
 }
 
 static void on_wifi_row(GtkButton *b, gpointer p)
 {
     (void)p;
     const char *ssid = g_object_get_data(G_OBJECT(b), "ssid");
+    const char *uuid = g_object_get_data(G_OBJECT(b), "uuid");
+    const char *security = g_object_get_data(G_OBJECT(b), "security");
     gboolean in_use = GPOINTER_TO_INT(g_object_get_data(G_OBJECT(b), "in-use"));
-    gboolean needs_password = GPOINTER_TO_INT(g_object_get_data(G_OBJECT(b), "needs-password"));
+    gboolean secure = GPOINTER_TO_INT(g_object_get_data(G_OBJECT(b), "secure"));
 
     if (in_use && net.wifi_iface) {
         const char *argv[] = {"nmcli", "device", "disconnect", net.wifi_iface, NULL};
-        run_argv(argv, 10000, after_action, NULL);
-    } else if (needs_password) {
+        run_c(argv, 10000, after_action, NULL);
+    } else if (uuid) {
+        net_activate(ssid, uuid);
+    } else if (secure) {
         char *text = g_strdup_printf("Password for %s", ssid);
         g_free(net.pw_ssid);
         net.pw_ssid = g_strdup(ssid);
+        g_free(net.pw_security);
+        net.pw_security = g_strdup(security);
         set_text(net.pw_label, text);
         g_free(text);
         gtk_editable_set_text(GTK_EDITABLE(net.pw_entry), "");
@@ -1037,7 +1664,7 @@ static void on_wifi_row(GtkButton *b, gpointer p)
         gtk_widget_set_visible(net.pw_box, TRUE);
         gtk_widget_grab_focus(net.pw_entry);
     } else {
-        net_connect(ssid, NULL);
+        net_join(ssid, NULL, NULL);
     }
 }
 
@@ -1045,12 +1672,16 @@ static void on_pw_join(GtkWidget *w, gpointer p)
 {
     (void)w;
     (void)p;
-    const char *pw = gtk_editable_get_text(GTK_EDITABLE(net.pw_entry));
-    if (!net.pw_ssid || !*pw)
+    const char *text = gtk_editable_get_text(GTK_EDITABLE(net.pw_entry));
+    char *pw;
+
+    if (!net.pw_ssid || !*text || net.join)
         return;
+    pw = g_strdup(text);
+    gtk_editable_set_text(GTK_EDITABLE(net.pw_entry), ""); /* the field never keeps the password once submitted */
     set_optional(net.pw_error, NULL);
     gtk_widget_set_sensitive(net.pw_box, FALSE);
-    net_connect(net.pw_ssid, pw);
+    net_join(net.pw_ssid, net.pw_security, pw);
 }
 
 static void on_pw_cancel(GtkButton *b, gpointer p)
@@ -1058,6 +1689,7 @@ static void on_pw_cancel(GtkButton *b, gpointer p)
     (void)b;
     (void)p;
     g_clear_pointer(&net.pw_ssid, g_free);
+    g_clear_pointer(&net.pw_security, g_free);
     gtk_editable_set_text(GTK_EDITABLE(net.pw_entry), "");
     gtk_widget_set_visible(net.pw_box, FALSE);
 }
@@ -1069,13 +1701,108 @@ static void on_radio(GObject *sw, GParamSpec *ps, gpointer p)
     if (net.syncing)
         return;
     const char *argv[] = {"nmcli", "radio", "wifi", gtk_switch_get_active(GTK_SWITCH(sw)) ? "on" : "off", NULL};
-    run_argv(argv, 8000, after_action, NULL);
+    run_c(argv, 8000, after_action, NULL);
+}
+
+/* ---- saved profiles: NetworkManager's own list, matched by stored SSID rather than profile name ---- */
+
+static void saved_free(gpointer p)
+{
+    Saved *s = p;
+    g_free(s->uuid);
+    g_free(s);
+}
+
+static void saved_done(SavedQuery *q)
+{
+    if (q->ok) {
+        if (net.saved)
+            g_hash_table_destroy(net.saved);
+        net.saved = q->found;
+    } else {
+        g_hash_table_destroy(q->found);
+    }
+    g_free(q);
+    net_step();
+}
+
+static void saved_settings(GObject *src, GAsyncResult *res, gpointer p)
+{
+    SavedQuery *q = p;
+    GVariant *r = g_dbus_connection_call_finish(G_DBUS_CONNECTION(src), res, NULL);
+
+    if (r) {
+        GVariant *settings = g_variant_get_child_value(r, 0);
+        GVariant *conn = g_variant_lookup_value(settings, "connection", G_VARIANT_TYPE_VARDICT);
+        GVariant *wifi = g_variant_lookup_value(settings, "802-11-wireless", G_VARIANT_TYPE_VARDICT);
+        GVariant *ssid = wifi ? g_variant_lookup_value(wifi, "ssid", G_VARIANT_TYPE_BYTESTRING) : NULL;
+        const char *uuid = NULL;
+        guint64 used = 0;
+
+        if (conn) {
+            g_variant_lookup(conn, "uuid", "&s", &uuid);
+            g_variant_lookup(conn, "timestamp", "t", &used);
+        }
+        if (ssid && uuid) {
+            gsize n;
+            const char *bytes = g_variant_get_fixed_array(ssid, &n, 1);
+            char *name = g_strndup(bytes, n);
+            const Saved *old = g_hash_table_lookup(q->found, name);
+
+            if (g_utf8_validate(name, -1, NULL) && (!old || used > old->used)) {
+                Saved *s = g_new0(Saved, 1);
+                s->uuid = g_strdup(uuid);
+                s->used = used;
+                g_hash_table_replace(q->found, name, s);
+            } else {
+                g_free(name);
+            }
+        }
+        g_clear_pointer(&ssid, g_variant_unref);
+        g_clear_pointer(&wifi, g_variant_unref);
+        g_clear_pointer(&conn, g_variant_unref);
+        g_variant_unref(settings);
+        g_variant_unref(r);
+    }
+    if (--q->remaining == 0)
+        saved_done(q);
+}
+
+static void saved_list(GObject *src, GAsyncResult *res, gpointer p)
+{
+    SavedQuery *q = g_new0(SavedQuery, 1);
+    GVariant *r = g_dbus_connection_call_finish(G_DBUS_CONNECTION(src), res, NULL);
+
+    (void)p;
+    q->found = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, saved_free);
+    q->remaining = 1; /* released below, once every GetSettings is in flight */
+    q->ok = r != NULL;
+    if (r) {
+        GVariantIter *it;
+        const char *path;
+        int count = 0;
+
+        g_variant_get(r, "(ao)", &it);
+        while (count < 128 && g_variant_iter_next(it, "&o", &path)) {
+            q->remaining++;
+            count++;
+            g_dbus_connection_call(G_DBUS_CONNECTION(src), NM_BUS, path, NM_CONN_IFACE, "GetSettings", NULL,
+                                   G_VARIANT_TYPE("(a{sa{sv}})"), G_DBUS_CALL_FLAGS_NONE, 3000, app_cancel,
+                                   saved_settings, q);
+        }
+        g_variant_iter_free(it);
+        g_variant_unref(r);
+    }
+    if (--q->remaining == 0)
+        saved_done(q);
 }
 
 static void wifi_free(gpointer p)
 {
     Wifi *w = p;
     g_free(w->ssid);
+    g_free(w->security);
+    g_free(w->uuid);
     g_free(w);
 }
 
@@ -1089,38 +1816,32 @@ static int wifi_cmp(gconstpointer a, gconstpointer b)
 
 static void net_list(gboolean enabled)
 {
-    GHashTable *saved = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);
     GHashTable *by_ssid = g_hash_table_new(g_str_hash, g_str_equal);
     GPtrArray *nets = g_ptr_array_new_with_free_func(wifi_free);
     GString *sig = g_string_new(enabled ? "on\n" : "off\n");
-    char **lines;
+    char **lines = g_strsplit(enabled && net.list_out ? net.list_out : "", "\n", -1);
 
-    lines = g_strsplit(net.conn_out ? net.conn_out : "", "\n", -1);
-    for (char **l = lines; *l; l++) {
-        GPtrArray *f = nm_fields(*l);
-        if (f->len >= 2 && !strcmp(g_ptr_array_index(f, 1), "802-11-wireless"))
-            g_hash_table_add(saved, g_strdup(g_ptr_array_index(f, 0)));
-        g_ptr_array_free(f, TRUE);
-    }
-    g_strfreev(lines);
-
-    lines = g_strsplit(enabled && net.list_out ? net.list_out : "", "\n", -1);
     for (char **l = lines; *l; l++) {
         GPtrArray *f = nm_fields(*l);
         const char *ssid = f->len >= 4 ? g_ptr_array_index(f, 3) : "";
         if (*ssid) {
             Wifi *w = g_hash_table_lookup(by_ssid, ssid);
             if (!w) {
+                const Saved *saved = net.saved ? g_hash_table_lookup(net.saved, ssid) : NULL;
                 w = g_new0(Wifi, 1);
                 w->ssid = g_strdup(ssid);
-                w->saved = g_hash_table_contains(saved, ssid);
+                w->uuid = saved ? g_strdup(saved->uuid) : NULL;
                 g_ptr_array_add(nets, w);
                 g_hash_table_insert(by_ssid, w->ssid, w);
             }
             w->signal = MAX(w->signal, atoi(g_ptr_array_index(f, 1)));
             w->in_use |= !strcmp(g_ptr_array_index(f, 0), "*");
             const char *security = g_ptr_array_index(f, 2);
-            w->secure |= *security && strcmp(security, "--") != 0;
+            if (*security && strcmp(security, "--") != 0) {
+                w->secure = TRUE;
+                if (!w->security)
+                    w->security = g_strdup(security);
+            }
         }
         g_ptr_array_free(f, TRUE);
     }
@@ -1131,8 +1852,9 @@ static void net_list(gboolean enabled)
 
     for (guint i = 0; i < nets->len; i++) {
         Wifi *w = g_ptr_array_index(nets, i);
-        g_string_append_printf(sig, "%s\x1f%d%d%d%d%d\n", w->ssid, wifi_bars(w->signal), w->in_use, w->secure,
-                               w->saved, !g_strcmp0(net.busy_ssid, w->ssid));
+        g_string_append_printf(sig, "%s\x1f%d%d%d%d\x1f%s\x1f%s\n", w->ssid, wifi_bars(w->signal), w->in_use, w->secure,
+                               !g_strcmp0(net.busy_ssid, w->ssid), w->uuid ? w->uuid : "",
+                               w->security ? w->security : "");
     }
     if (g_strcmp0(net.sig, sig->str)) {
         g_free(net.sig);
@@ -1150,8 +1872,10 @@ static void net_list(gboolean enabled)
             gtk_widget_add_css_class(b, "btn");
             gtk_widget_set_sensitive(b, !busy);
             g_object_set_data_full(G_OBJECT(b), "ssid", g_strdup(w->ssid), g_free);
+            g_object_set_data_full(G_OBJECT(b), "uuid", g_strdup(w->uuid), g_free);
+            g_object_set_data_full(G_OBJECT(b), "security", g_strdup(w->security), g_free);
             g_object_set_data(G_OBJECT(b), "in-use", GINT_TO_POINTER(w->in_use));
-            g_object_set_data(G_OBJECT(b), "needs-password", GINT_TO_POINTER(w->secure && !w->saved));
+            g_object_set_data(G_OBJECT(b), "secure", GINT_TO_POINTER(w->secure));
             g_signal_connect(b, "clicked", G_CALLBACK(on_wifi_row), NULL);
             add(row, bars_new(wifi_bars(w->signal)));
             add(row, name);
@@ -1168,7 +1892,6 @@ static void net_list(gboolean enabled)
         g_string_free(sig, TRUE);
     g_ptr_array_free(nets, TRUE);
     g_hash_table_destroy(by_ssid);
-    g_hash_table_destroy(saved);
 }
 
 static void net_render(void)
@@ -1216,13 +1939,18 @@ static void net_render(void)
     g_free(active_conn);
 }
 
+static void net_step(void)
+{
+    if (--net.pending == 0)
+        net_render();
+}
+
 static void net_collect(char *out, gpointer slot)
 {
     char **dst = slot;
     g_free(*dst);
     *dst = g_strdup(out);
-    if (--net.pending == 0)
-        net_render();
+    net_step();
 }
 
 static void net_refresh(void)
@@ -1231,15 +1959,25 @@ static void net_refresh(void)
     static const char *const radio[] = {"nmcli", "-t", "-f", "WIFI", "radio", NULL};
     static const char *const list[] = {"nmcli", "-t", "-f", "IN-USE,SIGNAL,SECURITY,SSID", "device", "wifi",
                                        "list", "--rescan", "no", NULL};
-    static const char *const conns[] = {"nmcli", "-t", "-f", "NAME,TYPE", "connection", "show", NULL};
 
-    if (net.pending)
+    if (net.pending || !net.bus_ready)
         return;
-    net.pending = 4;
-    run_argv(dev, 5000, net_collect, &net.dev_out);
-    run_argv(radio, 5000, net_collect, &net.radio_out);
-    run_argv(list, 5000, net_collect, &net.list_out);
-    run_argv(conns, 5000, net_collect, &net.conn_out);
+    net.pending = net.bus ? 4 : 3;
+    run_c(dev, 5000, net_collect, &net.dev_out);
+    run_c(radio, 5000, net_collect, &net.radio_out);
+    run_c(list, 5000, net_collect, &net.list_out);
+    if (net.bus)
+        g_dbus_connection_call(net.bus, NM_BUS, NM_SETTINGS_PATH, NM_BUS ".Settings", "ListConnections", NULL,
+                               G_VARIANT_TYPE("(ao)"), G_DBUS_CALL_FLAGS_NONE, 5000, app_cancel, saved_list, NULL);
+}
+
+static void net_bus_ready(GObject *src, GAsyncResult *res, gpointer data)
+{
+    (void)src;
+    (void)data;
+    net.bus = g_bus_get_finish(res, NULL);
+    net.bus_ready = TRUE;
+    net_refresh();
 }
 
 static void build_network(GtkWidget *card)
@@ -1286,7 +2024,8 @@ static void build_network(GtkWidget *card)
 
     g_signal_connect(net.pw_entry, "activate", G_CALLBACK(on_pw_join), NULL);
     g_signal_connect(net.radio, "notify::active", G_CALLBACK(on_radio), NULL);
-    run_argv(rescan, 10000, NULL, NULL);
+    run_c(rescan, 10000, NULL, NULL);
+    g_bus_get(G_BUS_TYPE_SYSTEM, app_cancel, net_bus_ready, NULL);
     refresh_fn = net_refresh;
 }
 
@@ -1516,10 +2255,12 @@ static void media_done(char *out, gpointer data)
 
     media.busy = FALSE;
     if (out) {
-        char *nl = strchr(out, '\n');
-        if (nl)
-            *nl = '\0';
+        char *end = strchr(out, '\x1e'); /* the format ends with RS, so newlines inside a field survive */
+        if (end)
+            *end = '\0';
         f = g_strsplit(out, "\x1f", 5);
+        for (char **s = f; *s; s++)
+            g_strstrip(g_strdelimit(*s, "\r\n", ' '));
     }
     gboolean have = f && g_strv_length(f) == 5 && (*f[2] || *f[3]);
     if (have) {
@@ -1545,7 +2286,8 @@ static void media_done(char *out, gpointer data)
 static void media_refresh(void)
 {
     static const char *const argv[] = {
-        "playerctl", "metadata", "--format", "{{status}}\x1f{{playerName}}\x1f{{title}}\x1f{{artist}}\x1f{{album}}", NULL};
+        "playerctl", "metadata", "--format",
+        "{{status}}\x1f{{playerName}}\x1f{{title}}\x1f{{artist}}\x1f{{album}}\x1e", NULL};
     if (media.busy)
         return;
     media.busy = TRUE;
@@ -1688,6 +2430,7 @@ static gboolean on_tick(gpointer d)
 static gboolean on_first_delta(gpointer d)
 {
     (void)d;
+    delta_src = 0;
     refresh();
     return G_SOURCE_REMOVE;
 }
@@ -1754,14 +2497,17 @@ int main(int argc, char **argv)
         return 2;
     }
     mode = m;
-    pid_path = g_build_filename(g_get_user_runtime_dir(), "waybar-popup.pid", NULL);
     audio_helper = g_build_filename(g_get_user_config_dir(), "waybar", "scripts", "audio-status.py", NULL);
     g_unix_signal_add(SIGTERM, on_signal, NULL);
     g_unix_signal_add(SIGINT, on_signal, NULL);
     g_unix_signal_add(SIGHUP, on_signal, NULL);
-    if (!instance_take())
+    Take take = instance_take();
+    if (take == TAKE_TOGGLED)
         return 0;
+    if (take == TAKE_FAIL)
+        return 1;
 
+    app_cancel = g_cancellable_new();
     gtk_init();
     if (!gtk_layer_is_supported()) {
         fprintf(stderr, "waybar-popup: the compositor does not support wlr-layer-shell\n");
@@ -1778,10 +2524,18 @@ int main(int argc, char **argv)
     gtk_window_present(GTK_WINDOW(catcher));
     gtk_window_present(GTK_WINDOW(popup));
     refresh();
-    g_timeout_add(300, on_first_delta, NULL);
-    g_timeout_add(TICK_MS, on_tick, NULL);
-    g_main_loop_run(loop);
+    delta_src = g_timeout_add(300, on_first_delta, NULL);
+    tick_src = g_timeout_add(TICK_MS, on_tick, NULL);
+    if (!closing)
+        g_main_loop_run(loop);
 
+    /* Shutdown: free the socket for the next popup, drop secrets, then stop every timer and helper. */
     instance_release();
+    net_shutdown();
+    if (delta_src)
+        g_source_remove(delta_src);
+    g_source_remove(tick_src);
+    g_cancellable_cancel(app_cancel);
+    runs_kill();
     return 0;
 }

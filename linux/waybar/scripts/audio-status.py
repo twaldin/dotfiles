@@ -19,11 +19,13 @@ import time
 
 MUTED, DIM, RED = "#808080", "#4a4a4a", "#f87171"
 EVENT = re.compile(rb"^Event '\w+' on (?:sink|source|server)(?: #\d+)?$")
+PACTL_ENV = {**os.environ, "LC_ALL": "C"}  # pactl translates its event lines; the parser needs the English ones
 
 
 def pactl_json(*args):
     try:
-        out = subprocess.run(["pactl", "-f", "json", *args], capture_output=True, text=True, timeout=3)
+        out = subprocess.run(["pactl", "-f", "json", *args], capture_output=True, encoding="utf-8", errors="replace",
+                             timeout=3, env=PACTL_ENV)
         return json.loads(out.stdout) if out.returncode == 0 else None
     except (OSError, subprocess.TimeoutExpired, ValueError):
         return None
@@ -109,7 +111,8 @@ def watch():
     emit()
     while True:
         try:
-            proc = subprocess.Popen(["pactl", "subscribe"], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+            proc = subprocess.Popen(["pactl", "subscribe"], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                                    env=PACTL_ENV)
         except OSError:
             time.sleep(10)
             emit()
