@@ -21,14 +21,22 @@ import time
 MUTED, DIM, RED = "#808080", "#4a4a4a", "#f87171"
 EVENT = re.compile(rb"^Event '\w+' on (?:sink|source|server)(?: #\d+)?$")
 PACTL_ENV = {**os.environ, "LC_ALL": "C"}  # pactl translates its event lines; the parser needs the English ones
+PARENT_PID = os.getpid()
 
 
 def die_with_parent():
-    """Child setup: if this script dies, even by SIGKILL, the kernel kills pactl with it."""
+    """Child setup: if this script dies, even by SIGKILL, the kernel kills pactl with it.
+
+    PDEATHSIG only fires for a parent that dies after it is set, so the parent is re-checked right after; pactl
+    never runs if this script already went away (or if the signal could not be armed)."""
     try:
-        ctypes.CDLL(None).prctl(1, signal.SIGKILL)  # PR_SET_PDEATHSIG
+        armed = ctypes.CDLL(None).prctl(1, signal.SIGKILL) == 0  # PR_SET_PDEATHSIG
     except (OSError, AttributeError):
-        pass
+        armed = False
+    if not armed:
+        os._exit(1)
+    if os.getppid() != PARENT_PID:
+        os._exit(0)
 
 
 def pactl_json(*args):

@@ -481,31 +481,11 @@ typedef struct {
 
 static GHashTable *runs; /* every in-flight Run; runs_kill() reaps them on shutdown */
 
-/* Helpers run in their own process group, so one SIGKILL also takes their children (pactl under audio-status.py). */
-static void run_child_setup(gpointer unused)
-{
-    (void)unused;
-    setpgid(0, 0);
-}
-
-/* Kills a helper's whole process group. get_identifier is NULL once the child has been reaped, so a recycled PID is
- * never signalled. Returns the group id, or 0 when there is nothing left to kill. */
-static pid_t run_kill(Run *run)
-{
-    const char *id = g_subprocess_get_identifier(run->proc);
-    pid_t pid = id ? (pid_t)atoi(id) : 0;
-
-    if (pid <= 1)
-        return 0;
-    kill(-pid, SIGKILL);
-    return pid;
-}
-
 static gboolean run_expired(gpointer p)
 {
     Run *run = p;
     run->timer = 0;
-    run_kill(run);
+    g_subprocess_force_exit(run->proc);
     return G_SOURCE_REMOVE;
 }
 
@@ -547,7 +527,7 @@ static void run_chunk(GObject *src, GAsyncResult *res, gpointer p)
         g_bytes_unref(bytes);
         if (run->out->len > RUN_MAX_OUT) { /* runaway output: give up on the command */
             run->failed = TRUE;
-            run_kill(run);
+            g_subprocess_force_exit(run->proc);
         }
     }
     if (n && !run->failed)
@@ -568,7 +548,6 @@ static void run_start(const char *const *argv, guint timeout_ms, RunDone done, g
     GSubprocess *proc;
     Run *run;
 
-    g_subprocess_launcher_set_child_setup(launcher, run_child_setup, NULL, NULL);
     if (c_locale)
         g_subprocess_launcher_setenv(launcher, "LC_ALL", "C", TRUE);
     proc = g_subprocess_launcher_spawnv(launcher, argv, NULL);
@@ -617,39 +596,52 @@ static void run_detached(const char *const *argv)
         g_object_unref(proc);
 }
 
-/* Kills every helper (and its children) still running and waits, up to a second, until they are gone, so nothing
- * outlives the popup even if main returns right away. */
+typedef struct {
+    GCancellable *cancel;
+    gint done;
+} Watchdog;
+
+/* Cancels the shutdown wait after one second, or returns as soon as the waits are over. */
+static gpointer watchdog_run(gpointer p)
+{
+    Watchdog *wd = p;
+
+    for (int i = 0; i < 100 && !g_atomic_int_get(&wd->done); i++)
+        g_usleep(10000);
+    if (!g_atomic_int_get(&wd->done))
+        g_cancellable_cancel(wd->cancel);
+    return NULL;
+}
+
+/* Force-terminates every helper still running, then waits on each GSubprocess (at most a second in total) so none
+ * outlives the popup even if main returns right away. Helpers are never signalled by PID. */
 static void runs_kill(void)
 {
     GHashTableIter it;
     gpointer key;
-    GArray *groups = g_array_new(FALSE, FALSE, sizeof(pid_t));
+    Watchdog wd = {g_cancellable_new(), 0};
+    GThread *thread;
 
-    if (!runs) {
-        g_array_free(groups, TRUE);
+    if (!runs || !g_hash_table_size(runs)) {
+        g_object_unref(wd.cancel);
         return;
     }
     g_hash_table_iter_init(&it, runs);
     while (g_hash_table_iter_next(&it, &key, NULL)) {
         Run *run = key;
-        pid_t group;
         if (run->timer) {
             g_source_remove(run->timer);
             run->timer = 0;
         }
-        group = run_kill(run);
-        if (group)
-            g_array_append_val(groups, group);
+        g_subprocess_force_exit(run->proc);
     }
-    for (int tries = 0; tries < 200; tries++) {
-        gboolean alive = FALSE;
-        for (guint i = 0; i < groups->len; i++)
-            alive |= kill(-g_array_index(groups, pid_t, i), 0) == 0;
-        if (!alive)
-            break;
-        g_usleep(5000);
-    }
-    g_array_free(groups, TRUE);
+    thread = g_thread_new("waybar-popup-wait", watchdog_run, &wd);
+    g_hash_table_iter_init(&it, runs);
+    while (g_hash_table_iter_next(&it, &key, NULL))
+        g_subprocess_wait(((Run *)key)->proc, wd.cancel, NULL);
+    g_atomic_int_set(&wd.done, 1);
+    g_thread_join(thread);
+    g_object_unref(wd.cancel);
 }
 
 static void after_action(char *out, gpointer data)
@@ -1507,8 +1499,16 @@ static char *hex_encode(const guint8 *bytes, gsize n)
     return g_string_free(s, FALSE);
 }
 
+/* Status line above the network list: "Networks", or a warning when the last join is up but was not saved. */
+static void net_save_note(gboolean saved)
+{
+    set_text(net.networks_label, saved ? "Networks" : "Connected (not saved)");
+    set_class(net.networks_label, "warn", !saved);
+}
+
 static void net_connect_finish(gboolean ok, gboolean with_password)
 {
+    net_save_note(TRUE);
     g_clear_pointer(&net.busy_id, g_free);
     if (with_password) {
         gtk_widget_set_sensitive(net.pw_box, TRUE);
@@ -1578,16 +1578,43 @@ static void join_free(Join *j)
     g_free(j);
 }
 
-/* ok: the connection is up, so keep the profile (it was created volatile). Otherwise drop it. */
+/* Update2 (to-disk) came back: the connection is up either way, so a failed save only changes the status line. */
+static void join_saved(GObject *src, GAsyncResult *res, gpointer p)
+{
+    Join *j = p;
+    GError *err = NULL;
+    GVariant *r = g_dbus_connection_call_finish(G_DBUS_CONNECTION(src), res, &err);
+    gboolean with_password = j->with_password;
+    gboolean cancelled = !r && g_error_matches(err, G_IO_ERROR, G_IO_ERROR_CANCELLED);
+
+    g_clear_error(&err);
+    if (r)
+        g_variant_unref(r);
+    join_free(j);
+    if (cancelled)
+        return;
+    net_connect_finish(TRUE, with_password);
+    if (!r)
+        net_save_note(FALSE); /* still connected, and the working connection is left alone */
+}
+
+/* ok: the connection is up, so ask NetworkManager to keep the profile (it was created volatile) and report once
+ * that is answered. Otherwise drop the half-made profile. */
 static void join_settle(Join *j, gboolean ok)
 {
     gboolean with_password = j->with_password;
 
-    if (j->conn_path && ok)
+    if (ok && j->conn_path) {
+        if (j->timer) {
+            g_source_remove(j->timer);
+            j->timer = 0;
+        }
         g_dbus_connection_call(net.bus, NM_BUS, j->conn_path, NM_CONN_IFACE, "Update2",
-                               g_variant_new("(a{sa{sv}}ua{sv})", NULL, (guint32)1 /* to-disk */, NULL), NULL,
-                               G_DBUS_CALL_FLAGS_NONE, 5000, NULL, NULL, NULL);
-    else if (j->conn_path)
+                               g_variant_new("(a{sa{sv}}ua{sv})", NULL, (guint32)1 /* to-disk */, NULL),
+                               G_VARIANT_TYPE("(a{sv})"), G_DBUS_CALL_FLAGS_NONE, 5000, app_cancel, join_saved, j);
+        return;
+    }
+    if (j->conn_path)
         g_dbus_connection_call(net.bus, NM_BUS, j->conn_path, NM_CONN_IFACE, "Delete", NULL, NULL,
                                G_DBUS_CALL_FLAGS_NONE, 3000, NULL, NULL, NULL);
     join_free(j);
