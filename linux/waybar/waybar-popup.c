@@ -39,7 +39,9 @@ static const char *const mode_names[MODE_COUNT] = {"system", "audio", "network",
 
 static const char CSS[] =
     "* { all: unset; font-family: \"JetBrainsMono Nerd Font\", monospace; font-size: 12px; color: #f2f2f2; }"
-    "window.popup, window.catcher { background: transparent; }"
+    "window.popup { background: transparent; }"
+    /* GTK never maps a window with nothing to draw; 1/255 alpha is invisible but gives the catcher a buffer. */
+    "window.catcher { background: rgba(0, 0, 0, 0.004); }"
     ".card { background: #0a0a0a; border: 1px solid #262626; border-radius: 10px; padding: 12px 14px; }"
     ".heading { font-size: 13px; font-weight: bold; }"
     ".key { color: #808080; }"
