@@ -6,7 +6,7 @@
   "fixed-center": true,
   "modules-left": ["niri/workspaces", "niri/window"],
   "modules-center": ["custom/mpris"],
-  "modules-right": ["cpu", "memory", "disk", "custom/gpu", "pulseaudio", "pulseaudio#source", "network", "bluetooth", "custom/notifications", "tray", "clock"],
+  "modules-right": ["custom/system", "custom/audio", "network", "bluetooth", "custom/notifications", "tray", "clock"],
   "niri/workspaces": {
     "format": "{icon}",
     "display-condition": "keep-named",
@@ -23,67 +23,30 @@
     "interval": 2,
     "return-type": "json",
     "escape": true,
-    "format": "<span foreground='#8b95a5'>Now Playing</span>  {}",
+    "format": "<span foreground='#808080'>Now Playing</span>  {}",
     "hide-empty-text": true,
     "max-length": 34,
-    "on-click": "playerctl play-pause",
+    "on-click": "$HOME/.local/bin/waybar-popup media",
+    "on-click-middle": "playerctl play-pause",
     "on-scroll-up": "playerctl next",
     "on-scroll-down": "playerctl previous"
   },
-  "cpu": {
-    "interval": 2,
-    "format": "<span foreground='#8b95a5'>CPU</span> {usage}%",
-    "tooltip-format": "CPU {usage}% · {avg_frequency:.2f} GHz\nLoad: {load}\nClick: btop · Right-click: CoolerControl fans",
-    "on-click": "ghostty --class=org.waybar.popup --title='System Monitor' -e btop",
-    "on-click-right": "chromium --app=http://127.0.0.1:11987"
-  },
-  "memory": {
-    "interval": 5,
-    "format": "<span foreground='#8b95a5'>RAM</span> {used:.1f} GiB",
-    "tooltip-format": "{used:.1f} / {total:.1f} GiB used ({percentage}%)\nSwap: {swapUsed:.1f} / {swapTotal:.1f} GiB\nClick for btop",
-    "on-click": "ghostty --class=org.waybar.popup --title='System Monitor' -e btop"
-  },
-  "disk": {
-    "interval": 30,
-    "path": "/",
-    "states": {
-      "warning": 85,
-      "critical": 92
-    },
-    "format": "<span foreground='#8b95a5'>Disk</span> {percentage_used}%",
-    "format-warning": "<span foreground='#fbbf24'>●</span> <span foreground='#8b95a5'>Disk</span> {percentage_used}%",
-    "format-critical": "<span foreground='#f87171'>●</span> <span foreground='#8b95a5'>Disk</span> {percentage_used}%",
-    "tooltip-format": "{used} / {total} ({percentage_used}%) · {free} free\nClick for ncdu",
-    "on-click": "ghostty --class=org.waybar.popup --title='Disk Usage' -e ncdu /"
-  },
-  "custom/gpu": {
-    "exec": "nvidia-smi --query-gpu=temperature.gpu,utilization.gpu,fan.speed,memory.used,memory.total,power.draw --format=csv,noheader,nounits | LC_ALL=C awk -F', ' '/^[0-9]/ { printf \"{\\\"text\\\":\\\"%s%.0f°C\\\",\\\"tooltip\\\":\\\"NVIDIA GeForce RTX 3060 · %.0f°C\\\\nUtil: %s%% · Fan: %s%% · Power: %s W\\\\nVRAM: %s / %s MiB\\\\nClick for nvtop\\\"}\\n\", ($1 >= 80 ? \"<span foreground=\\047#fbbf24\\047>●</span> \" : \"\"), $1, $1, $2, $3, $6, $4, $5 }'",
-    "interval": 5,
+  // CPU, RAM, GPU and Disk open the same popup, so they share one button.
+  "custom/system": {
+    "exec": "$HOME/.config/waybar/scripts/system-status.py",
     "return-type": "json",
-    "format": "<span foreground='#8b95a5'>GPU</span> {}",
-    "hide-empty-text": true,
-    "on-click": "ghostty --class=org.waybar.popup --title='GPU Monitor' -e nvtop",
-    "on-click-right": "chromium --app=http://127.0.0.1:11987"
+    "exec-on-event": false,
+    "on-click": "$HOME/.local/bin/waybar-popup system",
+    "on-click-right": "setsid -f chromium --app=http://127.0.0.1:11987"
   },
-  "pulseaudio": {
-    "format": "<span foreground='#8b95a5'>Vol</span> {volume}%",
-    "format-muted": "<span foreground='#f87171'>●</span> <span foreground='#8b95a5'>Muted</span> {volume}%",
-    "tooltip-format": "{desc}\nOutput: {volume}%\nScroll: volume · Click: mute · Right-click: wiremix",
-    "scroll-step": 2,
-    "on-click": "wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle",
-    "on-click-right": "ghostty --class=org.waybar.popup --title='Audio Mixer' -e wiremix"
-  },
-  "pulseaudio#source": {
-    "target": "source",
-    "format": "{format_source}",
-    "format-muted": "{format_source}",
-    "format-source": "<span foreground='#8b95a5'>Mic</span> {volume}%",
-    "format-source-muted": "<span foreground='#f87171'>●</span> <span foreground='#8b95a5'>Mic muted</span>",
-    "tooltip-format": "{source_desc}\nInput: {source_volume}%\nScroll: gain · Click: mute · Right-click: wiremix",
-    "on-scroll-up": "wpctl set-volume @DEFAULT_AUDIO_SOURCE@ 2%+ -l 1.0",
-    "on-scroll-down": "wpctl set-volume @DEFAULT_AUDIO_SOURCE@ 2%-",
-    "on-click": "wpctl set-mute @DEFAULT_AUDIO_SOURCE@ toggle",
-    "on-click-right": "ghostty --class=org.waybar.popup --title='Audio Mixer' -e wiremix"
+  "custom/audio": {
+    "exec": "$HOME/.config/waybar/scripts/audio-status.py",
+    "return-type": "json",
+    "exec-on-event": false,
+    "on-click": "$HOME/.local/bin/waybar-popup audio",
+    "on-click-right": "wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle",
+    "on-scroll-up": "wpctl set-volume -l 1.0 @DEFAULT_AUDIO_SINK@ 2%+",
+    "on-scroll-down": "wpctl set-volume @DEFAULT_AUDIO_SINK@ 2%-"
   },
   "network": {
     "interval": 3,
@@ -92,30 +55,30 @@
     "format-linked": "<span foreground='#f87171'>●</span> No IP",
     "format-disconnected": "<span foreground='#f87171'>●</span> Offline",
     "format-disabled": "<span foreground='#f87171'>●</span> Offline",
-    "tooltip-format-ethernet": "{ifname} · {ipaddr}/{cidr}\n↑ {bandwidthUpBits}  ↓ {bandwidthDownBits}\nClick for nmtui",
-    "tooltip-format-wifi": "{essid} ({signalStrength}%) · {ipaddr}/{cidr}\n↑ {bandwidthUpBits}  ↓ {bandwidthDownBits}\nClick for nmtui",
-    "tooltip-format-linked": "{ifname}: no IP address\nClick for nmtui",
-    "tooltip-format-disconnected": "No network connection\nClick for nmtui",
-    "tooltip-format-disabled": "Networking disabled\nClick for nmtui",
-    "on-click": "ghostty --class=org.waybar.popup --title='Network' -e nmtui"
+    "tooltip-format-ethernet": "{ifname} · {ipaddr}/{cidr}\n↑ {bandwidthUpBits}  ↓ {bandwidthDownBits}\nClick: network",
+    "tooltip-format-wifi": "{essid} ({signalStrength}%) · {ipaddr}/{cidr}\n↑ {bandwidthUpBits}  ↓ {bandwidthDownBits}\nClick: network",
+    "tooltip-format-linked": "{ifname}: no IP address\nClick: network",
+    "tooltip-format-disconnected": "No network connection\nClick: network",
+    "tooltip-format-disabled": "Networking disabled\nClick: network",
+    "on-click": "$HOME/.local/bin/waybar-popup network"
   },
   "bluetooth": {
-    "format": "<span foreground='#8b95a5'>BT</span>",
-    "format-off": "<span foreground='#5e6776'>BT</span>",
+    "format": "<span foreground='#808080'>BT</span>",
+    "format-off": "<span foreground='#4a4a4a'>BT</span>",
     "format-disabled": "",
     "format-connected": "<span foreground='#4ade80'>●</span> BT {num_connections}",
     "format-connected-battery": "<span foreground='#4ade80'>●</span> BT {num_connections}",
-    "tooltip-format": "{controller_alias} ({status})\nClick for bluetui · Right-click: power",
-    "tooltip-format-connected": "{controller_alias} · {num_connections} connected\n{device_enumerate}\nClick for bluetui · Right-click: power",
+    "tooltip-format": "{controller_alias} ({status})\nClick: devices · Right-click: power",
+    "tooltip-format-connected": "{controller_alias} · {num_connections} connected\n{device_enumerate}\nClick: devices · Right-click: power",
     "tooltip-format-enumerate-connected": "{device_alias}",
     "tooltip-format-enumerate-connected-battery": "{device_alias} ({device_battery_percentage}%)",
-    "on-click": "ghostty --class=org.waybar.popup --title='Bluetooth' -e bluetui",
+    "on-click": "$HOME/.local/bin/waybar-popup bluetooth",
     "on-click-right": "sh -c 'bluetoothctl show | grep -q \"Powered: yes\" && bluetoothctl power off || bluetoothctl power on'"
   },
   "custom/notifications": {
     "exec": "makoctl list -j | jq -r 'length'",
     "interval": 5,
-    "format": "<span foreground='#8b95a5'>Alerts</span> {}",
+    "format": "<span foreground='#808080'>Alerts</span> {}",
     "tooltip-format": "Active notifications: {}\nClick: dismiss all · Right-click: restore",
     "on-click": "makoctl dismiss -a",
     "on-click-right": "makoctl restore"
@@ -124,14 +87,7 @@
   "clock": {
     "interval": 60,
     "format": "{:%a %b %d · %I:%M %p}",
-    "tooltip-format": "<tt>{calendar}</tt>",
-    "calendar": {
-      "mode": "month",
-      "format": {
-        "months": "<b>{}</b>",
-        "weekdays": "<span foreground='#8b95a5'>{}</span>",
-        "today": "<b><u>{}</u></b>"
-      }
-    }
+    "tooltip-format": "{:%A, %B %d, %Y}\nClick: calendar",
+    "on-click": "$HOME/.local/bin/waybar-popup calendar"
   }
 }
