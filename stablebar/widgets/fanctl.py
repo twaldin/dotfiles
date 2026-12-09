@@ -28,8 +28,27 @@ def run_smc(args):
     res = subprocess.run(["sudo", "-n", SMC, *args], text=True, capture_output=True)
     combined = (res.stdout + "\n" + res.stderr).lower()
     if res.returncode != 0 or "error" in combined or "fail" in combined:
-        sys.stderr.write(f"smc {' '.join(args)} failed (rc={res.returncode}): {res.stdout.strip()} {res.stderr.strip()}\n")
-        sys.exit(1)
+        return f"smc {' '.join(args)} failed (rc={res.returncode}): {res.stdout.strip()} {res.stderr.strip()}".strip()
+    return None
+
+def restore_auto(fan_ids):
+    errors = []
+    for fid in fan_ids:
+        err = run_smc(["fan", str(fid), "-m", "0"])
+        if err:
+            errors.append(err)
+    err = run_smc(["reset"])
+    if err:
+        errors.append(err)
+    time.sleep(0.2)
+    after = {f["id"]: f for f in get_fans()}
+    for fid in fan_ids:
+        f = after.get(fid)
+        if f is None:
+            errors.append(f"Fan {fid} missing from readback after auto restore")
+        elif f["mode"] not in ("automatic", "auto3"):
+            errors.append(f"Fan {fid} not automatic after restore (mode={f['mode']!r})")
+    return errors
 
 def main():
     if len(sys.argv) != 2:
@@ -39,15 +58,12 @@ def main():
     if not fans:
         sys.stderr.write("No fans detected via smc\n")
         sys.exit(1)
+    fan_ids = [f["id"] for f in fans]
 
     if preset == "auto":
-        for f in fans:
-            run_smc(["fan", str(f["id"]), "-m", "0"])
-        run_smc(["reset"])
-        time.sleep(0.2)
-        after = get_fans()
-        if any(f["mode"] == "forced" for f in after):
-            sys.stderr.write(f"Failed to restore automatic fan mode: {after}\n")
+        errs = restore_auto(fan_ids)
+        if errs:
+            sys.stderr.write("\n".join(errs) + "\n")
             sys.exit(1)
         return
 
@@ -56,25 +72,46 @@ def main():
         sys.exit(2)
     frac = fracs[preset]
 
+    # Validate ALL fan limits before writing ANY fan
     targets = {}
     for f in fans:
         if f["min"] is None or f["max"] is None or f["min"] <= 0 or f["max"] <= f["min"]:
             sys.stderr.write(f"Invalid fan RPM limits for fan {f['id']}: min={f['min']} max={f['max']}\n")
             sys.exit(1)
         target = int(round(f["min"] + (f["max"] - f["min"]) * frac))
-        target = max(int(f["min"]), min(int(f["max"]), target))
-        targets[f["id"]] = target
-        run_smc(["fan", str(f["id"]), "-v", str(target)])
+        targets[f["id"]] = max(int(f["min"]), min(int(f["max"]), target))
+
+    # Write all fans; on any failure, attempt automatic recovery across every fan
+    write_err = None
+    for fid in fan_ids:
+        err = run_smc(["fan", str(fid), "-v", str(targets[fid])])
+        if err:
+            write_err = err
+            break
+
+    if write_err:
+        rec_errs = restore_auto(fan_ids)
+        msg = [write_err]
+        if rec_errs:
+            msg.append("Automatic recovery also reported errors:")
+            msg.extend(rec_errs)
+        sys.stderr.write("\n".join(msg) + "\n")
+        sys.exit(1)
 
     time.sleep(0.2)
-    after = get_fans()
-    for f in after:
-        exp = targets.get(f["id"])
-        if exp is None:
-            continue
-        if f["mode"] != "forced" or f["target"] is None or abs(f["target"] - exp) > 50:
-            sys.stderr.write(f"Fan {f['id']} did not accept manual target {exp}: {f}\n")
-            sys.exit(1)
+    after = {f["id"]: f for f in get_fans()}
+    verify_errs = []
+    for fid in fan_ids:
+        f = after.get(fid)
+        if f is None:
+            verify_errs.append(f"Fan {fid} missing from readback after preset {preset}")
+        elif f["mode"] != "forced" or f["target"] is None or abs(f["target"] - targets[fid]) > 50:
+            verify_errs.append(f"Fan {fid} did not accept target {targets[fid]}: {f}")
+    if verify_errs:
+        rec_errs = restore_auto(fan_ids)
+        verify_errs.extend(rec_errs)
+        sys.stderr.write("\n".join(verify_errs) + "\n")
+        sys.exit(1)
 
 if __name__ == "__main__":
     main()

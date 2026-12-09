@@ -11,26 +11,18 @@ defaults write com.apple.finder ShowRemovableMediaOnDesktop -bool false
 defaults write com.apple.finder ShowMountedServersOnDesktop -bool false
 defaults write com.apple.WindowManager StandardHideDesktopIcons -bool true
 
-# Disable Spotlight Cmd+Space shortcut (id 64) so OmniWM Command Palette owns Cmd+Space.
-# Create missing dict/key if this is a fresh Mac where entry 64 does not yet exist.
-PLIST="$HOME/Library/Preferences/com.apple.symbolichotkeys.plist"
-PB=/usr/libexec/PlistBuddy
-if ! "$PB" -c "Print :AppleSymbolicHotKeys" "$PLIST" >/dev/null 2>&1; then
-  "$PB" -c "Add :AppleSymbolicHotKeys dict" "$PLIST"
+# Disable Spotlight Cmd+Space shortcut (id 64) via the preferences system so OmniWM Command Palette owns Cmd+Space.
+defaults write com.apple.symbolichotkeys AppleSymbolicHotKeys -dict-add 64 \
+  '<dict><key>enabled</key><false/><key>value</key><dict><key>parameters</key><array><integer>65535</integer><integer>49</integer><integer>1048576</integer></array><key>type</key><string>standard</string></dict></dict>'
+
+# Apply symbolic hotkey changes to the active session when supported
+if [ -x /System/Library/PrivateFrameworks/SystemAdministration.framework/Resources/activateSettings ]; then
+  /System/Library/PrivateFrameworks/SystemAdministration.framework/Resources/activateSettings -u || true
 fi
-if ! "$PB" -c "Print :AppleSymbolicHotKeys:64" "$PLIST" >/dev/null 2>&1; then
-  "$PB" -c "Add :AppleSymbolicHotKeys:64 dict" "$PLIST"
-fi
-if "$PB" -c "Print :AppleSymbolicHotKeys:64:enabled" "$PLIST" >/dev/null 2>&1; then
-  "$PB" -c "Set :AppleSymbolicHotKeys:64:enabled false" "$PLIST"
-else
-  "$PB" -c "Add :AppleSymbolicHotKeys:64:enabled bool false" "$PLIST"
-fi
-# Flush cfprefsd cache for symbolic hotkeys and verify
-defaults read com.apple.symbolichotkeys >/dev/null 2>&1 || true
-ENABLED=$("$PB" -c "Print :AppleSymbolicHotKeys:64:enabled" "$PLIST")
-if [ "$ENABLED" != "false" ]; then
-  echo "ERROR: failed to disable AppleSymbolicHotKeys:64 (got: $ENABLED)" >&2
+
+# Verify through the active defaults domain (not just the raw plist file)
+if ! defaults read com.apple.symbolichotkeys AppleSymbolicHotKeys | awk '/64 =/,/\};/' | grep -q 'enabled = 0;'; then
+  echo "ERROR: active com.apple.symbolichotkeys domain did not report hotkey 64 disabled" >&2
   exit 1
 fi
 
@@ -40,4 +32,4 @@ if [ -n "${FPID:-}" ]; then
   kill "$FPID"
 fi
 
-echo "Applied and verified macOS defaults (CreateDesktop=false, StandardHideDesktopIcons=true, AppleSymbolicHotKeys:64:enabled=false)."
+echo "Applied macOS defaults (CreateDesktop=false, StandardHideDesktopIcons=true, Spotlight Cmd+Space disabled in defaults). Note: if the current login session still intercepts Cmd+Space, log out and back in once for WindowServer to release it."
