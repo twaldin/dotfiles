@@ -7,6 +7,7 @@
                              out|in      <volume%> <muted 0/1> <description>
                              sink|source <pipewire id> <default 0/1> <description>
 """
+import ctypes
 import html
 import json
 import os
@@ -22,10 +23,18 @@ EVENT = re.compile(rb"^Event '\w+' on (?:sink|source|server)(?: #\d+)?$")
 PACTL_ENV = {**os.environ, "LC_ALL": "C"}  # pactl translates its event lines; the parser needs the English ones
 
 
+def die_with_parent():
+    """Child setup: if this script dies, even by SIGKILL, the kernel kills pactl with it."""
+    try:
+        ctypes.CDLL(None).prctl(1, signal.SIGKILL)  # PR_SET_PDEATHSIG
+    except (OSError, AttributeError):
+        pass
+
+
 def pactl_json(*args):
     try:
         out = subprocess.run(["pactl", "-f", "json", *args], capture_output=True, encoding="utf-8", errors="replace",
-                             timeout=3, env=PACTL_ENV)
+                             timeout=3, env=PACTL_ENV, preexec_fn=die_with_parent)
         return json.loads(out.stdout) if out.returncode == 0 else None
     except (OSError, subprocess.TimeoutExpired, ValueError):
         return None
@@ -112,7 +121,7 @@ def watch():
     while True:
         try:
             proc = subprocess.Popen(["pactl", "subscribe"], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-                                    env=PACTL_ENV)
+                                    env=PACTL_ENV, preexec_fn=die_with_parent)
         except OSError:
             time.sleep(10)
             emit()
@@ -143,10 +152,10 @@ def watch():
 
 
 def main():
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))  # subprocess.run / the finally below then kill pactl
     if sys.argv[1:] == ["--popup"]:
         popup(snapshot())
         return
-    signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
     try:
         watch()
     except BrokenPipeError:  # Waybar closed the pipe
