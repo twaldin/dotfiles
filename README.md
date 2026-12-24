@@ -21,7 +21,7 @@ my dotfiles: raw nvim on native vim.pack, zsh, tmux, Ghostty, native macOS windo
 | `karabiner/` | Caps Lock → Hyper (`⌃⌥⌘`) / tap Esc + external keyboard Cmd/Opt swap |
 | `scripts/` | tmux-sessionizer, Ghostty base16 theme switcher, Claude statusline |
 | `zen/` | zen browser userChrome.css + mods export |
-| `agents/` | the old agent setup; each machine drops it when it moves to tstack (below) |
+| `agents/` | the old agent setup; each machine drops it when it moves to T-Stack (below) |
 | `linux/` | CachyOS desktop: niri, Waybar with native GTK4 popups, Fuzzel, keyd, Ghostty, and zsh |
 
 ## nvim
@@ -62,18 +62,6 @@ ln -sfn "$PWD/yabai/launch-agents/com.koekeishiya.skhd.plist" "$HOME/Library/Lau
 
 tmux plugins need [tpm](https://github.com/tmux-plugins/tpm); nvim pulls its own plugins on first launch.
 
-agents run on [tstack](https://github.com/twaldin/tstack) (the engine) plus my private instance. on a new box, once `gh`, Python 3.9+, omp and easl are installed and `gh auth login` and `omp login` are done:
-
-```sh
-gh repo clone twaldin/tstack ~/tstack
-gh repo clone twaldin/agents ~/agents
-~/tstack/bin/tstack setup --dry-run   # add --machine <name> if `hostname -s` isn't a dir in ~/agents/machines
-~/tstack/bin/tstack setup             # add --timers on macOS for the hourly update and liveness jobs
-~/tstack/bin/tstack check --smoke
-```
-
-after that, `tstack update` keeps `~/tstack`, `~/agents` and this repo current every hour on Linux, or on macOS if setup ran with `--timers`.
-
 passwordless sudo for every command (same drop-in on every machine; `$USER` is `twaldin` on the Macs, `tim` on deckbox):
 
 ```sh
@@ -88,6 +76,104 @@ The window-manager lifecycle fails closed. On first Home adoption, stop the old 
 Install SketchyBar dependencies with `sketchybar/install-deps.sh`, run `sketchybar/scripts/smoke-config.sh`, and reload only after both pass. See `sketchybar/OPERATIONS.md` for permissions, runtime checks, and rollback.
 
 terminal theme is Ghostty's `Hardcore` — nvim follows it automatically.
+
+## rebuild T-Stack on a wiped Linux box
+
+agents run on [T-Stack V2](https://github.com/twaldin/tstack/tree/v2). every hour it pushes its state to the `backup/tstack-v2-state` branch of the private `twaldin/agents` and copies it to `twaldin-home:~/backups/tstack-v2/`. to bring a box back, clone this repo to `~/dotfiles` and hand an agent this section.
+
+use the user `tim` and the hostname `deckbox`; units and configs name them. set up passwordless sudo first (above). never do this while the old box is up: both would answer Tim's texts and push to the same backup.
+
+**1. tools**
+
+```sh
+sudo apt-get update && sudo apt-get install -y git gh jq curl unzip python3 netcat-openbsd
+curl -fsSL https://bun.sh/install | bash
+curl -fsSL https://tailscale.com/install.sh | sh
+curl -fsSL https://antigravity.google/cli/install.sh | bash
+export PATH="$HOME/.local/bin:$HOME/.bun/bin:$PATH"
+```
+
+**2. only Tim can do these**
+
+- `gh auth login` (HTTPS), `sudo tailscale up`, and `agy` once, to sign in to Google for the front door's model
+- copy `~/.omp/auth-broker.token` from `twaldin-home`, whose broker holds the model logins, and refill `~/.secrets/sendblue.env` and `~/.secrets/bitquery.env` (all mode 600)
+- allow ssh both ways between this box and `twaldin-home`: easl is installed from there and the backup is copied there
+
+**3. code.** `~/tstack` is the old T-Stack. V2 still uses its skills, agent types and `lane`. on a Mac, run only the `tstack` and `agents` clones, then `tstack setup` without `--machine`.
+
+```sh
+gh auth setup-git
+git clone https://github.com/twaldin/tstack.git ~/tstack
+git clone -b v2 https://github.com/twaldin/tstack.git ~/tstack-v2
+git clone https://github.com/twaldin/agents.git ~/agents
+bun add -g @oh-my-pi/pi-coding-agent    # once; the daily update in step 6 takes over
+omp plugin install github:trozzelle/omp-antigravity-bridge#v1.17.2-omp.4
+(cd ~/tstack-v2 && bun install --frozen-lockfile)
+~/tstack/bin/tstack setup --machine deckbox
+mkdir -p ~/agents/assistant/.omp/extensions
+ln -sfn ~/tstack-v2/src/frontdoor-ext.ts ~/agents/assistant/.omp/extensions/seat-waits.js
+ln -sfn ~/tstack-v2/src/cli.ts ~/.local/bin/tstack-v2
+```
+
+**4. state.** the tip of the backup branch is the newest snapshot.
+
+```sh
+git clone --depth 1 -b backup/tstack-v2-state https://github.com/twaldin/agents.git ~/tstack-restore
+cd ~/tstack-restore/tstack-v2-state
+mkdir -p ~/.tstack-v2
+jq -r '"\(.sql_sha256)  home.db.sql"' manifest.json | sha256sum -c &&
+  python3 -c 'import sqlite3, sys; sqlite3.connect(sys.argv[1]).executescript(sys.stdin.read())' ~/.tstack-v2/home.db < home.db.sql
+ln -sfn ~/.tstack-v2/home.db ~/.tstack-v2/active.db
+cp rules.md handoff.md ~/.tstack-v2/
+cp omp-config.yml ~/.omp/agent/config.yml
+cp -r omp-agent/. ~/.omp/agent/
+python3 -c 'import sqlite3, sys; d = sqlite3.connect(sys.argv[1]); print(d.execute("PRAGMA integrity_check").fetchone()[0], *d.execute("SELECT count(*), max(created_at) FROM frontdoor_messages").fetchone())' ~/.tstack-v2/home.db
+tstack-v2 obligation list
+```
+
+the last `python3` line must print `ok`, the number of messages, and a newest message from shortly before the wipe; the last command proves V2 can read it. if not, delete `~/.tstack-v2/home.db*`, run `git fetch --unshallow`, check out an older commit from `git log`, and load that. if GitHub has nothing usable, `twaldin-home:~/backups/tstack-v2/latest/` has a ready `home.db`, and `hourly/` the last 48.
+
+**5. board and front door.** on `twaldin-home`, in a `twaldin/easl` checkout with Go installed, run `scripts/offload-setup.sh tim@deckbox`. then here (`agents.slice` holds deckbox's CPU and memory limits; change them for other hardware):
+
+```sh
+sudo install -m 0644 ~/dotfiles/agents/shepherd/deckbox/agents.slice ~/.local/share/easl/easld@.service /etc/systemd/system/
+sudo systemctl daemon-reload && sudo systemctl enable --now easld@tim.service
+export EASL_SOCKET=~/.local/state/easl/easl.sock
+board=$(easl board.open --root ~/agents | jq -r .board)
+tile=$(easl agent spawn --board "$board" --name assistant --cwd ~/agents/assistant --command 'omp --no-prewalk --model=antigravity/gemini-4-neon --thinking=high' | jq -r .tile)
+# the board keeps its id, the front door's tile does not
+jq -n --arg b "$board" --arg t "$tile" '{host: "deckbox", board: $b, tile: $t}' > ~/agents/assistant/state/board.json
+python3 -c 'import sqlite3, sys; d = sqlite3.connect(sys.argv[1]); d.execute("UPDATE meta SET value = ? WHERE key = ?", (sys.argv[2], "easl_seat_tile_id")); d.commit()' ~/.tstack-v2/home.db "$tile"
+mkdir -p ~/.config/systemd/user/tstack-v2-update.service.d
+printf '[Service]\nEnvironment=TSTACK_V2_FRONTDOOR_TILE=%s\n' "$tile" > ~/.config/systemd/user/tstack-v2-update.service.d/tile.conf
+```
+
+**6. services**
+
+```sh
+sudo install -d -o tim -g tim /data/tmp    # the units' TMPDIR
+sudo loginctl enable-linger tim
+ln -sfn ~/tstack-v2/systemd/* ~/.config/systemd/user/
+systemctl --user daemon-reload
+systemctl --user enable --now tstackd-v2-text.service tstackd-v2.timer tstack-v2-update.timer tstack-v2-backup.timer \
+  tstack-omp-update.timer tstack-rotate-frontdoor.timer tstack-update.timer
+# these timers count from the last run, so each needs a first one
+systemctl --user start tstackd-v2.service tstack-v2-backup.service tstack-update.service
+bun ~/tstack-v2/scripts/omp-rolling-update.ts    # moves omp to ~/.local/share/omp-versions
+```
+
+**7. project owners.** only the `twaldin-home` copy has them.
+
+```sh
+scp twaldin@twaldin-home:backups/tstack-v2/latest/owners.tar.gz /tmp/ && tar -xzf /tmp/owners.tar.gz -C ~/.tstack-v2
+tstack-v2 owner list
+```
+
+for each one that is not done, clone its repo back to the `cwd` in `~/.tstack-v2/owners/<project>/config.json`, then run `tstack-v2 owner start <project>`. it starts over from its brief and Tim's messages.
+
+**8. check.** `systemctl --user --failed` is empty, `systemctl --user list-timers 'tstack*'` shows a next run for every timer, and Tim gets an answer when he texts the box.
+
+not backed up, so gone: session transcripts, what was on the easl boards, `~/.secrets`, `/data`, and work nobody pushed.
 
 ## zero-to-restored macOS checklist
 
