@@ -120,9 +120,9 @@ ln -sfn ~/tstack-v2/src/cli.ts ~/.local/bin/tstack-v2
 ```sh
 git clone --depth 1 -b backup/tstack-v2-state https://github.com/twaldin/agents.git ~/tstack-restore
 cd ~/tstack-restore/tstack-v2-state
-jq -r '"\(.sql_sha256)  home.db.sql"' manifest.json | sha256sum -c
 mkdir -p ~/.tstack-v2
-python3 -c 'import sqlite3, sys; sqlite3.connect(sys.argv[1]).executescript(sys.stdin.read())' ~/.tstack-v2/home.db < home.db.sql
+jq -r '"\(.sql_sha256)  home.db.sql"' manifest.json | sha256sum -c &&
+  python3 -c 'import sqlite3, sys; sqlite3.connect(sys.argv[1]).executescript(sys.stdin.read())' ~/.tstack-v2/home.db < home.db.sql
 ln -sfn ~/.tstack-v2/home.db ~/.tstack-v2/active.db
 cp rules.md handoff.md ~/.tstack-v2/
 cp omp-config.yml ~/.omp/agent/config.yml
