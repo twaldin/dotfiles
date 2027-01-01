@@ -109,7 +109,7 @@ def install_time():
     return os.stat(real).st_mtime
 
 
-def stage_binary(target):
+def stage_binary(target, host):
     """Download, checksum and execute the release binary before swapping it in."""
     arch = "arm64" if platform.machine().lower() in ("arm64", "aarch64") else "x64"
     asset = f"omp-{platform.system().lower()}-{arch}"
@@ -120,8 +120,11 @@ def stage_binary(target):
     if not want:
         raise RuntimeError(f"{asset} missing from SHA256SUMS.txt of v{target}")
     tmp = os.path.join(BUN_BIN, f".omp-update-{target}-{os.getpid()}")
+    # 370 MB several times a week: at full speed it takes the whole 60 Mbps line at Tim's home for over a minute.
+    # 4 Mbps is what all agent copies to his machines get; nobody waits for the 12 minutes this takes.
+    slow = ["--limit-rate", "500k"] if host == "home" else []
     try:
-        sh(["curl", "-fsSL", "--retry", "3", "-o", tmp, base + asset], timeout=1200, check=True)
+        sh(["curl", "-fsSL", "--retry", "3", *slow, "-o", tmp, base + asset], timeout=2400, check=True)
         h = hashlib.sha256()
         with open(tmp, "rb") as f:
             for chunk in iter(lambda: f.read(1 << 20), b""):
@@ -618,7 +621,7 @@ def host_main(params):
                 if not dry:
                     sh([os.path.join(BUN_BIN, "bun"), "install", "-g", f"{NPM_PKG}@{target}"], timeout=1200, check=True)
             else:
-                tmp = stage_binary(target)
+                tmp = stage_binary(target, params["host"])
                 try:
                     if not dry:
                         act["bak"] = os.path.basename(swap_binary(tmp))
