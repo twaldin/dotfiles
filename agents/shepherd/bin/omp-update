@@ -123,8 +123,16 @@ def stage_binary(target, host):
     # 370 MB several times a week: at full speed it takes the whole 60 Mbps line at Tim's home for over a minute.
     # 4 Mbps is what all agent copies to his machines get; nobody waits for the 12 minutes this takes.
     slow = ["--limit-rate", "500k"] if host == "home" else []
+    # In 12 minutes the laptop's network can change under it (a guest VM starts or stops), and the connection hangs:
+    # give up on it after 30 s without data, and go on where it stopped.
+    get = ["curl", "-fsSL", "-C", "-", "--connect-timeout", "20", "--speed-limit", "1", "--speed-time", "30",
+           *slow, "-o", tmp, base + asset]
+    deadline = time.time() + 2400
     try:
-        sh(["curl", "-fsSL", "--retry", "3", *slow, "-o", tmp, base + asset], timeout=2400, check=True)
+        for left in reversed(range(6)):
+            if sh(get, timeout=max(1, deadline - time.time()), check=not left).returncode == 0:
+                break
+            time.sleep(10)
         h = hashlib.sha256()
         with open(tmp, "rb") as f:
             for chunk in iter(lambda: f.read(1 << 20), b""):

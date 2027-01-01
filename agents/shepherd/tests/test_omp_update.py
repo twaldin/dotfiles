@@ -363,6 +363,24 @@ class BinaryInstall(Sandbox):
             self.mod.stage_binary('1.2.4', 'work')
         self.assertFalse(Path(path).exists())
 
+    def test_release_download_goes_on_where_a_dead_connection_stopped(self):
+        content, sent = b'release binary', []
+        def download(cmd, **kw):
+            if cmd[-1].endswith('SHA256SUMS.txt'):
+                asset = 'omp-' + self.mod.platform.system().lower() + '-' + ('arm64' if self.mod.platform.machine().lower() in ('arm64', 'aarch64') else 'x64')
+                return subprocess.CompletedProcess(cmd, 0, hashlib.sha256(content).hexdigest() + '  ' + asset, '')
+            part = Path(cmd[cmd.index('-o') + 1])
+            have = part.read_bytes() if part.exists() and '-C' in cmd else b''
+            sent.append(content[len(have):len(have) + 9])
+            part.write_bytes(have + sent[-1])
+            done = len(have + sent[-1]) == len(content)
+            return subprocess.CompletedProcess(cmd, 0 if done else 28, '', '')
+        self.mod.sh.side_effect = download
+        self.mod.omp_version.side_effect = lambda path=None: '1.2.4'
+        path = self.real_stage('1.2.4', 'home')
+        self.assertEqual(Path(path).read_bytes(), content)
+        self.assertEqual(sent, [b'release b', b'inary'])
+
     def test_swap_preserves_old_binary_for_running_processes_and_rolls_back_failed_rename(self):
         swap = self.real_swap
         staged = self.stage('1.2.4', 'home')
