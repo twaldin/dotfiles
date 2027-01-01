@@ -74,7 +74,7 @@ class Sandbox(unittest.TestCase):
     def advance(self, seconds):
         self.now += seconds
 
-    def stage(self, target):
+    def stage(self, target, host):
         path = self.root / 'staged'
         path.write_bytes(b'new binary')
         return str(path)
@@ -292,7 +292,7 @@ class BinaryInstall(Sandbox):
         res = self.host(target='1.2.4')
         self.assertEqual(res['installed_after'], '1.2.4')
         self.assertEqual(self.row(res)['action'], 'restarted')
-        self.assertEqual(self.mod.stage_binary.call_args.args, ('1.2.4',))
+        self.assertEqual(self.mod.stage_binary.call_args.args, ('1.2.4', 'home'))
         self.assertEqual(res['errors'], [])
 
     def test_never_downgrade_even_with_a_hold_below_every_release(self):
@@ -346,12 +346,12 @@ class BinaryInstall(Sandbox):
             return subprocess.CompletedProcess(cmd, 0, '', '')
         self.mod.sh.side_effect = download
         self.mod.omp_version.side_effect = lambda path=None: '1.2.4'
-        path = self.mod.stage_binary('1.2.4')
+        path = self.mod.stage_binary('1.2.4', 'work')
         self.assertEqual(Path(path).read_bytes(), content)
         os.remove(path)
         self.mod.omp_version.side_effect = lambda path=None: 'wrong'
         with self.assertRaisesRegex(RuntimeError, 'expected 1.2.4'):
-            self.mod.stage_binary('1.2.4')
+            self.mod.stage_binary('1.2.4', 'work')
         self.assertFalse(Path(path).exists())
         def corrupt(cmd, **kw):
             result = download(cmd, **kw)
@@ -360,12 +360,12 @@ class BinaryInstall(Sandbox):
             return result
         self.mod.sh.side_effect = corrupt
         with self.assertRaisesRegex(RuntimeError, 'sha256 mismatch'):
-            self.mod.stage_binary('1.2.4')
+            self.mod.stage_binary('1.2.4', 'work')
         self.assertFalse(Path(path).exists())
 
     def test_swap_preserves_old_binary_for_running_processes_and_rolls_back_failed_rename(self):
         swap = self.real_swap
-        staged = self.stage('1.2.4')
+        staged = self.stage('1.2.4', 'home')
         backup = swap(staged)
         self.assertEqual(Path(backup).read_bytes(), b'old binary')
         self.assertEqual(Path(self.mod.OMP).read_bytes(), b'new binary')
@@ -375,7 +375,7 @@ class BinaryInstall(Sandbox):
                 raise OSError('swap failed')
             return rename(src, dst)
         self.advance(1)
-        staged = self.stage('1.2.4')
+        staged = self.stage('1.2.4', 'home')
         with mock.patch.object(os, 'rename', side_effect=fail_stage), self.assertRaisesRegex(OSError, 'swap failed'):
             swap(staged)
         self.assertEqual(Path(self.mod.OMP).read_bytes(), b'new binary')
